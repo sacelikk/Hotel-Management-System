@@ -101,6 +101,11 @@
                         </font>
                     </Label>
                 </VBox>
+
+                <HBox spacing="10.0" alignment="CENTER_RIGHT">
+                    <Button fx:id="btnNotifications" onAction="#handleShowNotifications" text="🔔 Alerts &amp; Checkout Due"
+                            style="-fx-background-color: #fef2f2; -fx-text-fill: #dc2626; -fx-font-weight: bold; -fx-border-color: #fecaca; -fx-border-radius: 20; -fx-background-radius: 20; -fx-padding: 8 16; -fx-cursor: hand;" />
+                </HBox>
             </HBox>
 
             <!-- Ana İçerik / Kartlar Konteynırı -->

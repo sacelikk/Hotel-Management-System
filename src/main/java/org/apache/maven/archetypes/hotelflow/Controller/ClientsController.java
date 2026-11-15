@@ -24,6 +24,7 @@ public class ClientsController {
     @FXML private TableColumn<Client, String> colEmail;
     @FXML private TableColumn<Client, String> colPhone;
     @FXML private TableColumn<Client, String> colAddress;
+    @FXML private TableColumn<Client, String> colRating;
     @FXML private TableColumn<Client, Boolean> colRisky;
     @FXML private Label statusLabel;
 
@@ -43,6 +44,15 @@ public class ClientsController {
         colEmail.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getEmail()));
         colPhone.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getPhone()));
         colAddress.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getAddress()));
+
+        colRating.setCellValueFactory(d -> {
+            double avg = DataStore.getInstance().getClientAverageRating(d.getValue().getClientId());
+            if (avg > 0) {
+                return new SimpleStringProperty(String.format(java.util.Locale.US, "★ %.1f / 5.0", avg));
+            }
+            return new SimpleStringProperty("Not Rated");
+        });
+
         colRisky.setCellValueFactory(d -> new SimpleBooleanProperty(d.getValue().isRisky()));
 
         // Risk sütunu rozet renklendirmesi
@@ -280,6 +290,60 @@ public class ClientsController {
 
         clientsTable.refresh();
         applyFilter();
+    }
+
+    @FXML
+    private void handleRateClient() {
+        Client selected = clientsTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert(Alert.AlertType.WARNING, "Selection Required", "Please select a client from the table first.");
+            return;
+        }
+
+        Dialog<org.apache.maven.archetypes.hotelflow.Model.ClientRating> dialog = new Dialog<>();
+        dialog.setTitle("Rate Guest Stay (FR-14)");
+        dialog.setHeaderText("Record performance rating and feedback for: " + selected.getFullName());
+
+        ButtonType submitBtn = new ButtonType("Save Rating", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(submitBtn, ButtonType.CANCEL);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(12);
+        grid.setVgap(12);
+        grid.setPadding(new Insets(20, 20, 10, 10));
+
+        ComboBox<Integer> scoreCombo = new ComboBox<>();
+        scoreCombo.getItems().addAll(5, 4, 3, 2, 1);
+        scoreCombo.setValue(5);
+
+        TextField commentField = new TextField();
+        commentField.setPromptText("e.g. Excellent guest, tidy room and polite conduct");
+
+        Label ruleNotice = new Label("Notice: Per FR-14 & Business Rules, rating is stored independently of risk/blacklist status.");
+        ruleNotice.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
+
+        grid.add(new Label("Score (1 to 5 Stars) *:"), 0, 0);
+        grid.add(scoreCombo, 1, 0);
+        grid.add(new Label("Staff Comment:"), 0, 1);
+        grid.add(commentField, 1, 1);
+        grid.add(ruleNotice, 0, 2, 2, 1);
+
+        dialog.getDialogPane().setContent(grid);
+
+        dialog.setResultConverter(btn -> {
+            if (btn == submitBtn) {
+                int score = scoreCombo.getValue();
+                String comment = commentField.getText() != null ? commentField.getText().trim() : "";
+                return DataStore.getInstance().addClientRating(selected.getClientId(), 1L, score, comment);
+            }
+            return null;
+        });
+
+        dialog.showAndWait().ifPresent(cr -> {
+            showAlert(Alert.AlertType.INFORMATION, "Rating Saved",
+                    "Rating of " + cr.getScore() + " ★ recorded for " + selected.getFullName() + "!");
+            clientsTable.refresh();
+        });
     }
 
     @FXML

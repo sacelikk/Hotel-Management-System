@@ -174,7 +174,18 @@ public class ReportService {
         sb.append("Active In-House Guests: ").append(summary.getActiveGuests()).append("\n");
         sb.append(String.format("Current Occupancy Rate: %.1f%%\n", summary.getOccupancyRate()));
         sb.append("Total Active/Confirmed Bookings in Period: ")
-                .append(summary.getConfirmedCount() + summary.getCheckedInCount()).append("\n");
+                .append(summary.getConfirmedCount() + summary.getCheckedInCount()).append("\n\n");
+
+        sb.append("--- Room Quality Ratings & Inventory Status (FR-19) ---\n");
+        for (Room r : dataStore.getRooms()) {
+            double rAvg = dataStore.getRoomAverageRating(r.getRoomId());
+            String rRatingStr = rAvg > 0 ? String.format(Locale.US, "★ %.1f / 5.0", rAvg) : "Not Rated";
+            sb.append(String.format("• Room #%s (%s): %s | Status: %s\n",
+                    r.getRoomNumber(),
+                    r.getRoomCategory() != null ? r.getRoomCategory().getName() : "Standard",
+                    rRatingStr,
+                    r.getRoomStatus()));
+        }
 
         return new Report(System.currentTimeMillis(), "Room Occupancy Report (" + start + " - " + end + ")", sb.toString());
     }
@@ -191,6 +202,13 @@ public class ReportService {
             sb.append("Client #").append(c.getClientId()).append(": ").append(c.getFullName()).append("\n");
             sb.append("  Email: ").append(c.getEmail()).append(" | Phone: ").append(c.getPhone()).append("\n");
             sb.append("  Risky Status: ").append(c.isRisky() ? "YES (" + c.getRiskReason() + ")" : "NO (Clean)").append("\n");
+
+            double avgScore = dataStore.getClientAverageRating(c.getClientId());
+            if (avgScore > 0) {
+                sb.append(String.format(Locale.US, "  Guest Rating: ★ %.1f / 5.0\n", avgScore));
+            } else {
+                sb.append("  Guest Rating: Not Rated\n");
+            }
 
             long clientBookings = dataStore.getBookings().stream()
                     .filter(b -> b.getClientId() != null && b.getClientId().equals(c.getClientId()))

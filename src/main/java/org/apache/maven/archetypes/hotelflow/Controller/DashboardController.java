@@ -3,18 +3,21 @@ package org.apache.maven.archetypes.hotelflow.Controller;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.layout.StackPane;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import org.apache.maven.archetypes.hotelflow.HelloApplication;
+import org.apache.maven.archetypes.hotelflow.Model.Notification;
 import org.apache.maven.archetypes.hotelflow.Model.Role;
 import org.apache.maven.archetypes.hotelflow.Model.User;
+import org.apache.maven.archetypes.hotelflow.Util.DataStore;
 import org.apache.maven.archetypes.hotelflow.Util.UserSession;
 
 import java.io.IOException;
+import java.util.List;
 
 public class DashboardController {
 
@@ -34,6 +37,7 @@ public class DashboardController {
     @FXML private Button btnCheckIn;
     @FXML private Button btnClients;
     @FXML private Button btnReports;
+    @FXML private Button btnNotifications;
 
     @FXML
     public void initialize() {
@@ -51,6 +55,10 @@ public class DashboardController {
 
         // Buton tıklama eylemlerini bağla
         setupNavigationActions(currentUser.getRole());
+
+        // Bildirimleri tazele ve rozet sayacını güncelle (FR-22)
+        DataStore.getInstance().refreshExpiringNotifications();
+        updateNotificationBadge();
     }
 
     private void setupNavigationActions(Role role) {
@@ -184,6 +192,72 @@ public class DashboardController {
             btn.setVisible(visible);
             btn.setManaged(visible);
         }
+    }
+
+    private void updateNotificationBadge() {
+        if (btnNotifications != null) {
+            long unread = DataStore.getInstance().getNotifications().stream().filter(n -> !n.isRead()).count();
+            if (unread > 0) {
+                btnNotifications.setText("🔔 Alerts & Checkout Due (" + unread + ")");
+                btnNotifications.setStyle("-fx-background-color: #fef2f2; -fx-text-fill: #dc2626; -fx-font-weight: bold; -fx-border-color: #fecaca; -fx-border-radius: 20; -fx-background-radius: 20; -fx-padding: 8 16; -fx-cursor: hand;");
+            } else {
+                btnNotifications.setText("🔔 Notifications (0)");
+                btnNotifications.setStyle("-fx-background-color: #f8fafc; -fx-text-fill: #64748b; -fx-font-weight: normal; -fx-border-color: #e2e8f0; -fx-border-radius: 20; -fx-background-radius: 20; -fx-padding: 8 16; -fx-cursor: hand;");
+            }
+        }
+    }
+
+    @FXML
+    private void handleShowNotifications() {
+        DataStore.getInstance().refreshExpiringNotifications();
+        List<Notification> notifs = DataStore.getInstance().getNotifications();
+
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Expiring Stays & Operational Alerts (FR-22)");
+        dialog.setHeaderText("Front Desk Notifications: Checkout due and operational reminders");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+
+        VBox box = new VBox(10);
+        box.setPadding(new Insets(16));
+        box.setPrefWidth(550);
+
+        if (notifs.isEmpty()) {
+            box.getChildren().add(new Label("No active alerts or expiring reservations at this moment."));
+        } else {
+            for (Notification n : notifs) {
+                HBox item = new HBox(8);
+                item.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                item.setStyle("-fx-background-color: " + (n.isRead() ? "#f8fafc" : "#fff1f2") + "; -fx-padding: 10 14; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8;");
+
+                VBox textFlow = new VBox(2);
+                Label msg = new Label(n.getMessage());
+                msg.setStyle("-fx-font-weight: bold; -fx-text-fill: " + (n.isRead() ? "#475569" : "#b91c1c") + ";");
+                Label date = new Label("Logged: " + n.getCreatedAt().toString().replace('T', ' '));
+                date.setStyle("-fx-font-size: 11px; -fx-text-fill: #94a3b8;");
+                textFlow.getChildren().addAll(msg, date);
+                HBox.setHgrow(textFlow, Priority.ALWAYS);
+
+                Button markRead = new Button(n.isRead() ? "Read" : "Mark Read");
+                markRead.setStyle("-fx-background-color: #f1f5f9; -fx-font-size: 11px; -fx-cursor: hand;");
+                markRead.setOnAction(e -> {
+                    n.markAsRead();
+                    updateNotificationBadge();
+                    item.setStyle("-fx-background-color: #f8fafc; -fx-padding: 10 14; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8;");
+                    msg.setStyle("-fx-font-weight: bold; -fx-text-fill: #475569;");
+                    markRead.setText("Read");
+                });
+
+                item.getChildren().addAll(textFlow, markRead);
+                box.getChildren().add(item);
+            }
+        }
+
+        ScrollPane sp = new ScrollPane(box);
+        sp.setFitToWidth(true);
+        sp.setPrefHeight(350);
+        dialog.getDialogPane().setContent(sp);
+        dialog.showAndWait();
+        updateNotificationBadge();
     }
 
     @FXML

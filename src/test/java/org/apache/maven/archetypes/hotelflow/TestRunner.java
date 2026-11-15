@@ -16,7 +16,8 @@ public class TestRunner {
                 DataStoreSyncTest.class,
                 ReportServiceTest.class,
                 SeasonalServiceTest.class,
-                StaffAndHotelManagementTest.class
+                StaffAndHotelManagementTest.class,
+                RatingsAndNotificationsTest.class
         };
 
         int totalTests = 0;

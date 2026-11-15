@@ -391,6 +391,59 @@ public class RoomsController {
     }
 
     @FXML
+    private void handleRateRoom() {
+        Room selected = roomsTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert(Alert.AlertType.WARNING, "Selection Required", "Please select a room from the table first.");
+            return;
+        }
+
+        Dialog<org.apache.maven.archetypes.hotelflow.Model.RoomRating> dialog = new Dialog<>();
+        dialog.setTitle("Rate Room Condition (FR-19)");
+        dialog.setHeaderText("Inspect and record quality rating for Room #" + selected.getRoomNumber());
+
+        ButtonType saveBtn = new ButtonType("Save Rating", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(saveBtn, ButtonType.CANCEL);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(12);
+        grid.setVgap(12);
+        grid.setPadding(new javafx.geometry.Insets(20, 20, 10, 10));
+
+        ComboBox<Integer> scoreCombo = new ComboBox<>();
+        scoreCombo.getItems().addAll(5, 4, 3, 2, 1);
+        scoreCombo.setValue(5);
+
+        TextField commentField = new TextField();
+        commentField.setPromptText("e.g. Spotless clean, AC working, fresh towels");
+
+        grid.add(new Label("Room:"), 0, 0);
+        grid.add(new Label("Room #" + selected.getRoomNumber() + " (" + (selected.getRoomCategory() != null ? selected.getRoomCategory().getName() : "Standard") + ")"), 1, 0);
+        grid.add(new Label("Rating (1 to 5 Stars) *:"), 0, 1);
+        grid.add(scoreCombo, 1, 1);
+        grid.add(new Label("Inspection Notes:"), 0, 2);
+        grid.add(commentField, 1, 2);
+
+        dialog.getDialogPane().setContent(grid);
+
+        dialog.setResultConverter(btn -> {
+            if (btn == saveBtn) {
+                int score = scoreCombo.getValue();
+                String comment = commentField.getText() != null ? commentField.getText().trim() : "";
+                return DataStore.getInstance().addRoomRating(selected.getRoomId(), score, comment);
+            }
+            return null;
+        });
+
+        dialog.showAndWait().ifPresent(rr -> {
+            double avg = DataStore.getInstance().getRoomAverageRating(selected.getRoomId());
+            showAlert(Alert.AlertType.INFORMATION, "Rating Saved",
+                    "Room #" + selected.getRoomNumber() + " rated with " + rr.getScore() + " ★!\n" +
+                    String.format(java.util.Locale.US, "Current average room rating: ★ %.1f / 5.0", avg));
+        });
+    }
+
+    @FXML
     private void handleRefresh() {
         DataStore.getInstance().syncRoomStatuses();
         searchField.clear();

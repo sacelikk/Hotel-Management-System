@@ -47,6 +47,7 @@
             <TableColumn fx:id="colEmail" text="Email" prefWidth="200.0" />
             <TableColumn fx:id="colPhone" text="Phone Number" prefWidth="150.0" />
             <TableColumn fx:id="colAddress" text="Address" prefWidth="180.0" />
+            <TableColumn fx:id="colRating" text="Average Rating" prefWidth="120.0" />
             <TableColumn fx:id="colRisky" text="Risk Status" prefWidth="130.0" />
         </columns>
         <columnResizePolicy>
@@ -57,6 +58,8 @@
     <!-- Alt Aksiyon Çubuğu -->
     <HBox alignment="CENTER_RIGHT" spacing="12.0">
         <Label fx:id="statusLabel" text="Total registered clients: 0" textFill="#64748b" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+        <Button onAction="#handleRateClient" text="⭐ Rate Guest (FR-14)"
+                style="-fx-background-color: #fef3c7; -fx-text-fill: #b45309; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 16; -fx-cursor: hand;" />
         <Button onAction="#handleEditClient" text="✏️ Edit Client"
                 style="-fx-background-color: #f1f5f9; -fx-text-fill: #334155; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 16; -fx-cursor: hand;" />
         <Button onAction="#handleToggleRiskStatus" text="⚠️ Toggle Risk / Blacklist"

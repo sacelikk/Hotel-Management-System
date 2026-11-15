@@ -6,6 +6,8 @@ import org.apache.maven.archetypes.hotelflow.Model.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
 
 public class DataStore {
 
@@ -20,6 +22,9 @@ public class DataStore {
     private final ObservableList<User> users = FXCollections.observableArrayList();
     private final ObservableList<Hotel> hotels = FXCollections.observableArrayList();
     private final ObservableList<RoomCategory> roomCategories = FXCollections.observableArrayList();
+    private final ObservableList<ClientRating> clientRatings = FXCollections.observableArrayList();
+    private final ObservableList<RoomRating> roomRatings = FXCollections.observableArrayList();
+    private final ObservableList<Notification> notifications = FXCollections.observableArrayList();
 
     private DataStore() {
         initSampleData();
@@ -42,6 +47,9 @@ public class DataStore {
         users.clear();
         hotels.clear();
         roomCategories.clear();
+        clientRatings.clear();
+        roomRatings.clear();
+        notifications.clear();
         initSampleData();
     }
 
@@ -113,6 +121,18 @@ public class DataStore {
         Hotel h1 = new Hotel(1L, 2L, 3L, "Grand Varna Palace", "14 Primorski Blvd, Varna", "+359 52 123456", "grand@hotelflow.bg");
         Hotel h2 = new Hotel(2L, 2L, null, "Black Sea Luxury Resort", "Golden Sands Resort, Varna", "+359 52 654321", "resort@hotelflow.bg");
         hotels.addAll(h1, h2);
+
+        // 10. Müşteri & Oda Puanları (FR-14, FR-19)
+        ClientRating cr1 = new ClientRating(1L, 101L, 1L, 5, "Model guest, respectful behavior and on-time checkout.");
+        ClientRating cr2 = new ClientRating(2L, 104L, 1L, 4, "Pleasant guest, frequent user of breakfast service.");
+        clientRatings.addAll(cr1, cr2);
+
+        RoomRating rr1 = new RoomRating(1L, 201L, 5, "Spotless standard room condition, all fixtures functional.");
+        RoomRating rr2 = new RoomRating(2L, 305L, 4, "Deluxe suite view in great shape, jacuzzi cleaned and inspected.");
+        roomRatings.addAll(rr1, rr2);
+
+        // 11. Süresi Dolan Rezervasyon Bildirimlerini Oluştur (FR-22)
+        refreshExpiringNotifications();
     }
 
     public ObservableList<Booking> getBookings() {
@@ -429,5 +449,83 @@ public class DataStore {
             }
         }
         return true;
+    }
+
+    // ==========================================
+    // FR-14, FR-19, FR-22: Ratings & Notifications
+    // ==========================================
+
+    public ObservableList<ClientRating> getClientRatings() {
+        return clientRatings;
+    }
+
+    public ObservableList<RoomRating> getRoomRatings() {
+        return roomRatings;
+    }
+
+    public ObservableList<Notification> getNotifications() {
+        return notifications;
+    }
+
+    public ClientRating addClientRating(Long clientId, Long hotelId, int score, String comment) {
+        if (clientId == null || score < 1 || score > 5) return null;
+        long maxId = clientRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
+        ClientRating cr = new ClientRating(maxId + 1, clientId, hotelId != null ? hotelId : 1L, score, comment);
+        clientRatings.add(cr);
+        return cr;
+    }
+
+    public RoomRating addRoomRating(Long roomId, int score, String comment) {
+        if (roomId == null || score < 1 || score > 5) return null;
+        long maxId = roomRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
+        RoomRating rr = new RoomRating(maxId + 1, roomId, score, comment);
+        roomRatings.add(rr);
+        return rr;
+    }
+
+    public double getClientAverageRating(Long clientId) {
+        if (clientId == null) return 0.0;
+        return clientRatings.stream()
+                .filter(r -> r.getClientId() != null && r.getClientId().equals(clientId))
+                .mapToInt(ClientRating::getScore)
+                .average()
+                .orElse(0.0);
+    }
+
+    public double getRoomAverageRating(Long roomId) {
+        if (roomId == null) return 0.0;
+        return roomRatings.stream()
+                .filter(r -> r.getRoomId() != null && r.getRoomId().equals(roomId))
+                .mapToInt(RoomRating::getScore)
+                .average()
+                .orElse(0.0);
+    }
+
+    public List<Booking> getExpiringBookings(int daysThreshold) {
+        LocalDate today = LocalDate.now();
+        LocalDate limit = today.plusDays(daysThreshold);
+
+        return bookings.stream()
+                .filter(b -> b.getStatus() == BookingStatus.CONFIRMED || b.getStatus() == BookingStatus.CHECKED_IN)
+                .filter(b -> b.getEndDate() != null && !b.getEndDate().isBefore(today) && !b.getEndDate().isAfter(limit))
+                .collect(Collectors.toList());
+    }
+
+    public void refreshExpiringNotifications() {
+        LocalDate today = LocalDate.now();
+        List<Booking> expiring = getExpiringBookings(2);
+
+        for (Booking b : expiring) {
+            String tag = "Booking #" + b.getBookingNumber();
+            boolean exists = notifications.stream().anyMatch(n -> n.getMessage() != null && n.getMessage().contains(tag));
+            if (!exists) {
+                Client c = findClientById(b.getClientId());
+                String guestName = c != null ? c.getFullName() : "Client #" + b.getClientId();
+                String msg = "Checkout Approaching: " + tag + " (" + guestName + ", Room #" + b.getRoomId() + ") ends on " + b.getEndDate();
+                long maxId = notifications.stream().mapToLong(n -> n.getNotificationId() != null ? n.getNotificationId() : 0L).max().orElse(0L);
+                Notification notif = new Notification(maxId + 1, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                notifications.add(notif);
+            }
+        }
     }
 }
