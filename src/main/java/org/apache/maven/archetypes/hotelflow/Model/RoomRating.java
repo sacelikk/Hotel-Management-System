@@ -1,14 +1,30 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
-
-
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
+/**
+ * FR-19: Room rating entity mapped to 'room_ratings' table.
+ */
+@Entity
+@Table(name = "room_ratings")
 public class RoomRating {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "rating_id")
     private Long ratingId;
+
+    @Column(name = "room_id", nullable = false)
     private Long roomId;
+
+    @Column(name = "score", nullable = false)
     private int score;
+
+    @Column(name = "comment", length = 500)
     private String comment;
+
+    @Column(name = "rating_date")
     private LocalDateTime ratingDate;
 
     public RoomRating() {

@@ -1,20 +1,40 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
-import org.apache.maven.archetypes.hotelflow.Model.Room;
-
+import jakarta.persistence.*;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * FR-04, FR-05: Hotel entity mapped to 'hotels' table.
+ */
+@Entity
+@Table(name = "hotels")
 public class Hotel {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "hotel_id")
     private Long hotelId;
+
+    @Column(name = "owner_id")
     private Long ownerId;
+
+    @Column(name = "manager_id")
     private Long managerId;
+
+    @Column(name = "name", nullable = false, length = 150)
     private String name;
+
+    @Column(name = "address", length = 255)
     private String address;
+
+    @Column(name = "phone", length = 50)
     private String phone;
+
+    @Column(name = "email", length = 150)
     private String email;
 
-    // Otelde bulunan odaların referans listesi
+    @Transient
     private List<Room> rooms;
 
     public Hotel() {
@@ -32,7 +52,6 @@ public class Hotel {
         this.rooms = new ArrayList<>();
     }
 
-    // Class diyagramındaki metotlar
     public void addRoom(Room room) {
         if (room != null) {
             this.rooms.add(room);
@@ -47,11 +66,9 @@ public class Hotel {
     }
 
     public Report getOccupancyReport() {
-        // İleride ReportService üzerinden doldurulacak
         return null;
     }
 
-    // Getter ve Setter metotları
     public Long getHotelId() {
         return hotelId;
     }

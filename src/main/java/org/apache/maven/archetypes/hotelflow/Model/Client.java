@@ -1,20 +1,41 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
+
+/**
+ * FR-07, FR-12: Client entity mapped to 'clients' table.
+ */
+@Entity
+@Table(name = "clients")
 public class Client {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "client_id")
     private Long clientId;
+
+    @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
+
+    @Column(name = "email", length = 150)
     private String email;
+
+    @Column(name = "phone", length = 50)
     private String phone;
+
+    @Column(name = "address", length = 255)
     private String address;
+
+    @Column(name = "is_risky", nullable = false)
     private boolean isRisky;
+
+    @Column(name = "risk_reason", length = 255)
     private String riskReason;
 
-    // Parametresiz yapıcı (Default Constructor)
     public Client() {
         this.isRisky = false;
     }
 
-    // 5 Parametreli yapıcı (Controller'daki örnek verilerin kullandığı)
     public Client(Long clientId, String fullName, String email, String phone, String address) {
         this.clientId = clientId;
         this.fullName = fullName;
@@ -24,7 +45,6 @@ public class Client {
         this.isRisky = false;
     }
 
-    // Parametreli ve parametresiz markAsRisky metodları
     public void markAsRisky() {
         this.isRisky = true;
         this.riskReason = "Marked as risky by staff";
@@ -35,7 +55,6 @@ public class Client {
         this.riskReason = reason;
     }
 
-    // Getter ve Setter Metotları
     public Long getClientId() {
         return clientId;
     }

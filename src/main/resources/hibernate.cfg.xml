@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE hibernate-configuration PUBLIC
+        "-//Hibernate/Hibernate Configuration DTD 3.0//EN"
+        "http://www.hibernate.org/dtd/hibernate-configuration-3.0.dtd">
+<hibernate-configuration>
+    <session-factory>
+        <!-- PostgreSQL Database connection settings (FR-24) -->
+        <property name="hibernate.connection.driver_class">org.postgresql.Driver</property>
+        <property name="hibernate.connection.url">jdbc:postgresql://localhost:5432/hotelflow</property>
+        <property name="hibernate.connection.username">postgres</property>
+        <property name="hibernate.connection.password">postgres</property>
+
+        <!-- Connection pool settings -->
+        <property name="hibernate.connection.pool_size">10</property>
+
+        <!-- SQL Dialect for PostgreSQL -->
+        <property name="hibernate.dialect">org.hibernate.dialect.PostgreSQLDialect</property>
+
+        <!-- Schema auto generation / synchronization -->
+        <property name="hibernate.hbm2ddl.auto">update</property>
+
+        <!-- SQL output -->
+        <property name="hibernate.show_sql">false</property>
+        <property name="hibernate.format_sql">true</property>
+
+        <!-- Annotated JPA Entity mappings -->
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.User"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Hotel"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.RoomCategory"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Room"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Client"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Booking"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.CheckIn"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Service"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.ServiceUsage"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.ClientRating"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.RoomRating"/>
+        <mapping class="org.apache.maven.archetypes.hotelflow.Model.Notification"/>
+    </session-factory>
+</hibernate-configuration>

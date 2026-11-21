@@ -1,19 +1,52 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+/**
+ * FR-09, FR-10, FR-11: Booking entity mapped to 'bookings' table.
+ */
+@Entity
+@Table(name = "bookings")
 public class Booking {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "booking_id")
     private Long bookingId;
+
+    @Column(name = "booking_number", nullable = false, unique = true, length = 50)
     private String bookingNumber;
+
+    @Column(name = "client_id", nullable = false)
     private Long clientId;
+
+    @Column(name = "room_id", nullable = false)
     private Long roomId;
+
+    @Column(name = "receptionist_id")
     private Long receptionistId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "booking_type", length = 50)
     private BookingType bookingType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_type", length = 50)
     private CancellationType cancellationType;
+
+    @Column(name = "start_date", nullable = false)
     private LocalDate startDate;
+
+    @Column(name = "end_date", nullable = false)
     private LocalDate endDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 50)
     private BookingStatus status;
+
+    @Column(name = "created_at")
     private LocalDateTime createdAt;
 
     public Booking() {
@@ -39,14 +72,11 @@ public class Booking {
         this.createdAt = LocalDateTime.now();
     }
 
-    // FR-11: Çıkış tarihi giriş tarihinden sonra olmalıdır
     public boolean checkAvailability() {
         return this.startDate != null && this.endDate != null && this.endDate.isAfter(this.startDate);
     }
 
-    // FR-11: İki rezervasyonun oda ve tarih çakışması kontrolü
     public boolean conflictsWith(Long targetRoomId, LocalDate targetStart, LocalDate targetEnd) {
-        // İptal edilmiş rezervasyonlar oda doluluğunu engellemez (Business Rules)
         if (this.status == BookingStatus.CANCELLED) {
             return false;
         }
@@ -56,18 +86,14 @@ public class Booking {
         if (this.startDate == null || this.endDate == null || targetStart == null || targetEnd == null) {
             return false;
         }
-        // İki tarih aralığının çakışma kuralı: [startA, endA) ile [startB, endB)
-        // Giriş ve çıkış aynı gün olamaz; bir misafirin çıkış günü diğerinin giriş günü olabilir.
         return targetStart.isBefore(this.endDate) && targetEnd.isAfter(this.startDate);
     }
 
-    // FR-10: Rezervasyon iptali
     public void cancel(CancellationType type) {
         this.status = BookingStatus.CANCELLED;
         this.cancellationType = type;
     }
 
-    // Getter ve Setter Metotları
     public Long getBookingId() {
         return bookingId;
     }

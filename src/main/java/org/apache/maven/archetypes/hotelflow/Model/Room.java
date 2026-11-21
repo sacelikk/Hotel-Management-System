@@ -1,11 +1,34 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
+
+/**
+ * FR-08, FR-11: Room entity mapped to 'rooms' table.
+ */
+@Entity
+@Table(name = "rooms")
 public class Room {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "room_id")
     private Long roomId;
+
+    @Column(name = "hotel_id")
     private Long hotelId;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "category_id")
     private RoomCategory roomCategory;
+
+    @Column(name = "room_number", nullable = false, length = 50)
     private String roomNumber;
+
+    @Column(name = "floor")
     private int floor;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 50)
     private RoomStatus roomStatus;
 
     public Room() {
@@ -25,12 +48,10 @@ public class Room {
         this.roomCategory = roomCategory;
     }
 
-    // Odanın müsait olup olmadığını döner (FR-11)
     public boolean isAvailable() {
         return this.roomStatus == RoomStatus.AVAILABLE;
     }
 
-    // Odanın durumunu günceller
     public void updateStatus(RoomStatus newStatus) {
         this.roomStatus = newStatus;
     }

@@ -1,15 +1,34 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
-
-
+import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
+/**
+ * FR-22: Notification entity mapped to 'notifications' table.
+ */
+@Entity
+@Table(name = "notifications")
 public class Notification {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "notification_id")
     private Long notificationId;
+
+    @Column(name = "user_id")
     private Long userId;
+
+    @Column(name = "message", nullable = false, length = 500)
     private String message;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type", nullable = false, length = 50)
     private NotificationType type;
+
+    @Column(name = "created_at")
     private LocalDateTime createdAt;
+
+    @Column(name = "is_read", nullable = false)
     private boolean isRead;
 
     public Notification() {

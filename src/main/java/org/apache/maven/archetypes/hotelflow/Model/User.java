@@ -1,13 +1,40 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
+import org.apache.maven.archetypes.hotelflow.Util.PasswordUtil;
+
+/**
+ * FR-01, FR-02, FR-03, FR-06: System User entity mapped to 'users' table.
+ */
+@Entity
+@Table(name = "users")
 public class User {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "user_id")
     private Long userId;
+
+    @Column(name = "username", nullable = false, unique = true, length = 100)
     private String username;
+
+    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
+
+    @Column(name = "full_name", length = 150)
     private String fullName;
+
+    @Column(name = "email", length = 150)
     private String email;
-    private boolean active;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 50)
     private Role role;
+
+    @Column(name = "hotel_id")
     private Long hotelId;
 
     public User() {
@@ -33,7 +60,7 @@ public class User {
         if (!this.active) {
             return false;
         }
-        return this.passwordHash != null && this.passwordHash.equals(password);
+        return PasswordUtil.verifyPassword(password, this.passwordHash);
     }
 
     public void logout() {

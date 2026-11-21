@@ -1,14 +1,37 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
 import java.math.BigDecimal;
 
+/**
+ * FR-13: Seasonal Additional Services entity mapped to 'services' table.
+ */
+@Entity
+@Table(name = "services")
 public class Service {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "service_id")
     private Long serviceId;
+
+    @Column(name = "hotel_id")
     private Long hotelId;
+
+    @Column(name = "name", nullable = false, length = 150)
     private String name;
+
+    @Column(name = "description", length = 255)
     private String description;
+
+    @Column(name = "price", precision = 10, scale = 2)
     private BigDecimal price;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "season", nullable = false, length = 50)
     private Season season;
+
+    @Column(name = "is_active", nullable = false)
     private boolean active;
 
     public Service() {

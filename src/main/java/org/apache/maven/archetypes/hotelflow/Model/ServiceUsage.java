@@ -1,18 +1,39 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
+/**
+ * FR-13: Service usage tracking entity mapped to 'service_usages' table.
+ */
+@Entity
+@Table(name = "service_usages")
 public class ServiceUsage {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "usage_id")
     private Long usageId;
+
+    @Column(name = "service_id", nullable = false)
     private Long serviceId;
+
+    @Column(name = "client_id", nullable = false)
     private Long clientId;
+
+    @Column(name = "usage_date")
     private LocalDateTime usageDate;
+
+    @Column(name = "quantity", nullable = false)
     private int quantity;
+
+    @Column(name = "total_price", precision = 10, scale = 2)
     private BigDecimal totalPrice;
 
+    @Transient
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 
     public ServiceUsage() {

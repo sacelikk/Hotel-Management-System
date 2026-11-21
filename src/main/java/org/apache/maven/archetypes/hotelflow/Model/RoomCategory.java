@@ -1,11 +1,32 @@
 package org.apache.maven.archetypes.hotelflow.Model;
 
+import jakarta.persistence.*;
+
+/**
+ * FR-08: Room Category entity mapped to 'room_categories' table.
+ */
+@Entity
+@Table(name = "room_categories")
 public class RoomCategory {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "category_id")
     private int RoomCategoryId;
+
+    @Column(name = "hotel_id")
     private int HotelId;
+
+    @Column(name = "description", length = 255)
     private String Description;
+
+    @Column(name = "name", nullable = false, length = 100)
     private String name;
+
+    @Column(name = "base_price", nullable = false)
     private double basePrice;
+
+    @Column(name = "capacity", nullable = false)
     private int capacity;
 
     public RoomCategory() {}

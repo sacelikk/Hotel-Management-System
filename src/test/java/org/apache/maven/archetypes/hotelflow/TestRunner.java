@@ -1,5 +1,6 @@
 package org.apache.maven.archetypes.hotelflow;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,8 @@ public class TestRunner {
                 ReportServiceTest.class,
                 SeasonalServiceTest.class,
                 StaffAndHotelManagementTest.class,
-                RatingsAndNotificationsTest.class
+                RatingsAndNotificationsTest.class,
+                DatabasePersistenceTest.class
         };
 
         int totalTests = 0;
@@ -33,15 +35,29 @@ public class TestRunner {
             String className = classDisplayName != null ? classDisplayName.value() : testClass.getSimpleName();
             System.out.println("\n[SUITE] " + className);
 
-            List<Method> beforeMethods = new ArrayList<>();
+            List<Method> beforeAllMethods = new ArrayList<>();
+            List<Method> beforeEachMethods = new ArrayList<>();
             List<Method> testMethods = new ArrayList<>();
 
             for (Method m : testClass.getDeclaredMethods()) {
+                if (m.isAnnotationPresent(BeforeAll.class)) {
+                    beforeAllMethods.add(m);
+                }
                 if (m.isAnnotationPresent(BeforeEach.class)) {
-                    beforeMethods.add(m);
+                    beforeEachMethods.add(m);
                 }
                 if (m.isAnnotationPresent(Test.class)) {
                     testMethods.add(m);
+                }
+            }
+
+            // Run @BeforeAll once per class
+            for (Method ba : beforeAllMethods) {
+                try {
+                    ba.setAccessible(true);
+                    ba.invoke(null);
+                } catch (Throwable t) {
+                    System.err.println("  [Error in @BeforeAll]: " + (t.getCause() != null ? t.getCause().getMessage() : t.getMessage()));
                 }
             }
 
@@ -53,7 +69,7 @@ public class TestRunner {
                 try {
                     Object instance = testClass.getDeclaredConstructor().newInstance();
 
-                    for (Method b : beforeMethods) {
+                    for (Method b : beforeEachMethods) {
                         b.setAccessible(true);
                         b.invoke(instance);
                     }

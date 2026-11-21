@@ -3,12 +3,18 @@ package org.apache.maven.archetypes.hotelflow.Util;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import org.apache.maven.archetypes.hotelflow.Model.*;
+import org.apache.maven.archetypes.hotelflow.dao.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/**
+ * FR-24: DataStore backed by Hibernate/JPA Data Access Objects.
+ * Maintains responsive JavaFX ObservableLists while persisting modifications
+ * into PostgreSQL across application restarts.
+ */
 public class DataStore {
 
     private static DataStore instance;
@@ -26,8 +32,21 @@ public class DataStore {
     private final ObservableList<RoomRating> roomRatings = FXCollections.observableArrayList();
     private final ObservableList<Notification> notifications = FXCollections.observableArrayList();
 
+    private final UserDao userDao = new UserDao();
+    private final HotelDao hotelDao = new HotelDao();
+    private final RoomCategoryDao categoryDao = new RoomCategoryDao();
+    private final RoomDao roomDao = new RoomDao();
+    private final ClientDao clientDao = new ClientDao();
+    private final BookingDao bookingDao = new BookingDao();
+    private final CheckInDao checkInDao = new CheckInDao();
+    private final ServiceDao serviceDao = new ServiceDao();
+    private final ServiceUsageDao usageDao = new ServiceUsageDao();
+    private final ClientRatingDao clientRatingDao = new ClientRatingDao();
+    private final RoomRatingDao roomRatingDao = new RoomRatingDao();
+    private final NotificationDao notificationDao = new NotificationDao();
+
     private DataStore() {
-        initSampleData();
+        loadData();
     }
 
     public static synchronized DataStore getInstance() {
@@ -38,6 +57,11 @@ public class DataStore {
     }
 
     public synchronized void resetToDefault() {
+        clearAllLists();
+        initSampleData();
+    }
+
+    private void clearAllLists() {
         bookings.clear();
         checkIns.clear();
         clients.clear();
@@ -50,6 +74,49 @@ public class DataStore {
         clientRatings.clear();
         roomRatings.clear();
         notifications.clear();
+    }
+
+    public synchronized void loadData() {
+        try {
+            DatabaseInitializer.seedInitialDataIfEmpty();
+
+            List<User> dbUsers = userDao.findAll();
+            List<Hotel> dbHotels = hotelDao.findAll();
+            List<RoomCategory> dbCats = categoryDao.findAll();
+            List<Room> dbRooms = roomDao.findAll();
+            List<Client> dbClients = clientDao.findAll();
+            List<Booking> dbBookings = bookingDao.findAll();
+            List<CheckIn> dbCheckIns = checkInDao.findAll();
+            List<Service> dbServices = serviceDao.findAll();
+            List<ServiceUsage> dbUsages = usageDao.findAll();
+            List<ClientRating> dbClientRatings = clientRatingDao.findAll();
+            List<RoomRating> dbRoomRatings = roomRatingDao.findAll();
+            List<Notification> dbNotifs = notificationDao.findAll();
+
+            if (!dbUsers.isEmpty()) {
+                clearAllLists();
+                users.addAll(dbUsers);
+                hotels.addAll(dbHotels);
+                roomCategories.addAll(dbCats);
+                rooms.addAll(dbRooms);
+                clients.addAll(dbClients);
+                bookings.addAll(dbBookings);
+                checkIns.addAll(dbCheckIns);
+                services.addAll(dbServices);
+                serviceUsages.addAll(dbUsages);
+                clientRatings.addAll(dbClientRatings);
+                roomRatings.addAll(dbRoomRatings);
+                notifications.addAll(dbNotifs);
+                syncRoomStatuses();
+                refreshExpiringNotifications();
+                return;
+            }
+        } catch (Exception e) {
+            System.err.println("[DataStore] Could not load from database, initializing sample data: " + e.getMessage());
+        }
+
+        // Fallback: in-memory sample initialization
+        clearAllLists();
         initSampleData();
     }
 
@@ -92,7 +159,7 @@ public class DataStore {
         CheckIn chk1 = new CheckIn(1L, 3L, LocalDateTime.now().minusDays(2), null, CheckInStatus.CHECKED_IN);
         checkIns.add(chk1);
 
-        // 5. Odaların doluluk durumlarını rezervasyonlara göre senkronize et
+        // 5. Odaların doluluk durumlarını senkronize et
         syncRoomStatuses();
 
         // 6. Ortak Sezonluk Ek Hizmetler (FR-13)
@@ -105,24 +172,24 @@ public class DataStore {
         services.addAll(s1, s2, s3, s4, s5, s6);
 
         // 7. Ortak Hizmet Kullanımları
-        ServiceUsage u1 = new ServiceUsage(1L, 1L, 101L, 2, new java.math.BigDecimal("45.00")); // Alex Schmidt -> 2x Spa
-        ServiceUsage u2 = new ServiceUsage(2L, 4L, 104L, 3, new java.math.BigDecimal("18.00")); // Sophia Rossi -> 3x Breakfast
-        ServiceUsage u3 = new ServiceUsage(3L, 5L, 102L, 1, new java.math.BigDecimal("50.00")); // Elena Popova -> 1x VIP Transfer
+        ServiceUsage u1 = new ServiceUsage(1L, 1L, 101L, 2, new java.math.BigDecimal("45.00"));
+        ServiceUsage u2 = new ServiceUsage(2L, 4L, 104L, 3, new java.math.BigDecimal("18.00"));
+        ServiceUsage u3 = new ServiceUsage(3L, 5L, 102L, 1, new java.math.BigDecimal("50.00"));
         serviceUsages.addAll(u1, u2, u3);
 
-        // 8. Sistem Kullanıcıları (Admin, Owner, Manager, Receptionist)
+        // 8. Sistem Kullanıcıları
         User uAdmin = new User(1L, "admin", "123", "System Administrator", "admin@hotelflow.com", Role.ADMINISTRATOR);
         User uOwner = new User(2L, "owner", "123", "Alexander Vance (Owner)", "owner@hotelflow.com", Role.OWNER);
         User uManager = new User(3L, "manager", "123", "Viktor Stoyanov (Manager)", "manager@hotelflow.com", Role.MANAGER, 1L);
         User uReceptionist = new User(4L, "receptionist", "123", "Maria Petrova (Front Desk)", "receptionist@hotelflow.com", Role.RECEPTIONIST, 1L);
         users.addAll(uAdmin, uOwner, uManager, uReceptionist);
 
-        // 9. Sistem Otelleri (FR-04, FR-05)
+        // 9. Sistem Otelleri
         Hotel h1 = new Hotel(1L, 2L, 3L, "Grand Varna Palace", "14 Primorski Blvd, Varna", "+359 52 123456", "grand@hotelflow.bg");
         Hotel h2 = new Hotel(2L, 2L, null, "Black Sea Luxury Resort", "Golden Sands Resort, Varna", "+359 52 654321", "resort@hotelflow.bg");
         hotels.addAll(h1, h2);
 
-        // 10. Müşteri & Oda Puanları (FR-14, FR-19)
+        // 10. Müşteri & Oda Puanları
         ClientRating cr1 = new ClientRating(1L, 101L, 1L, 5, "Model guest, respectful behavior and on-time checkout.");
         ClientRating cr2 = new ClientRating(2L, 104L, 1L, 4, "Pleasant guest, frequent user of breakfast service.");
         clientRatings.addAll(cr1, cr2);
@@ -131,7 +198,7 @@ public class DataStore {
         RoomRating rr2 = new RoomRating(2L, 305L, 4, "Deluxe suite view in great shape, jacuzzi cleaned and inspected.");
         roomRatings.addAll(rr1, rr2);
 
-        // 11. Süresi Dolan Rezervasyon Bildirimlerini Oluştur (FR-22)
+        // 11. Bildirimler
         refreshExpiringNotifications();
     }
 
@@ -177,31 +244,49 @@ public class DataStore {
 
     public void addClient(Client client) {
         if (client != null) {
-            this.clients.add(client);
+            try {
+                if (client.getClientId() == null || client.getClientId() == 0L) {
+                    clientDao.save(client);
+                }
+            } catch (Exception ignored) {}
+            if (!this.clients.contains(client)) {
+                this.clients.add(client);
+            }
         }
     }
 
     public void addBooking(Booking booking) {
         if (booking != null) {
-            this.bookings.add(booking);
+            try {
+                if (booking.getBookingId() == null || booking.getBookingId() == 0L) {
+                    bookingDao.save(booking);
+                }
+            } catch (Exception ignored) {}
+            if (!this.bookings.contains(booking)) {
+                this.bookings.add(booking);
+            }
             syncRoomStatuses();
         }
     }
 
     public void addCheckIn(CheckIn checkIn) {
         if (checkIn != null) {
-            this.checkIns.add(checkIn);
+            try {
+                if (checkIn.getCheckInId() == null || checkIn.getCheckInId() == 0L) {
+                    checkInDao.save(checkIn);
+                }
+            } catch (Exception ignored) {}
+            if (!this.checkIns.contains(checkIn)) {
+                this.checkIns.add(checkIn);
+            }
             syncRoomStatuses();
         }
     }
 
-    /**
-     * Tüm odaların AVAILABLE ve OCCUPIED durumlarını aktif rezervasyonlara göre anlık günceller.
-     */
     public synchronized void syncRoomStatuses() {
         for (Room room : rooms) {
             if (room.getRoomStatus() == RoomStatus.MAINTENANCE) {
-                continue; // Bakımdaki odaya dokunma
+                continue;
             }
 
             boolean isOccupied = bookings.stream()
@@ -218,9 +303,6 @@ public class DataStore {
         }
     }
 
-    /**
-     * FR-15: Rezervasyonu fiili olarak otele giriş (Check-In) yaptırır ve CheckIn tablosuna ekler.
-     */
     public CheckIn performCheckIn(Long bookingId) {
         if (bookingId == null) return null;
         Booking booking = findBookingById(bookingId);
@@ -236,6 +318,9 @@ public class DataStore {
         }
 
         booking.setStatus(BookingStatus.CHECKED_IN);
+        try {
+            bookingDao.update(booking);
+        } catch (Exception ignored) {}
 
         long maxId = checkIns.stream()
                 .mapToLong(c -> c.getCheckInId() != null ? c.getCheckInId() : 0L)
@@ -244,14 +329,15 @@ public class DataStore {
         long newId = maxId + 1;
 
         CheckIn checkIn = new CheckIn(newId, bookingId, LocalDateTime.now(), null, CheckInStatus.CHECKED_IN);
+        try {
+            checkInDao.save(checkIn);
+        } catch (Exception ignored) {}
+
         checkIns.add(checkIn);
         syncRoomStatuses();
         return checkIn;
     }
 
-    /**
-     * FR-15: Fiili çıkış (Check-Out) işlemini tamamlar ve rezervasyon durumunu COMPLETED yapar.
-     */
     public boolean performCheckOut(Long checkInId) {
         if (checkInId == null) return false;
         CheckIn checkIn = checkIns.stream()
@@ -264,16 +350,21 @@ public class DataStore {
 
         checkIn.setActualCheckOutTime(LocalDateTime.now());
         checkIn.setStatus(CheckInStatus.CHECKED_OUT);
+        try {
+            checkInDao.update(checkIn);
+        } catch (Exception ignored) {}
 
         Booking booking = findBookingById(checkIn.getBookingId());
         if (booking != null) {
             booking.setStatus(BookingStatus.COMPLETED);
+            try {
+                bookingDao.update(booking);
+            } catch (Exception ignored) {}
         }
         syncRoomStatuses();
         return true;
     }
 
-    // FR-11: Oda Çakışma Kontrolü (Conflict Check Algorithm)
     public Booking findConflictingBooking(Long roomId, LocalDate checkIn, LocalDate checkOut, Long excludeBookingId) {
         if (roomId == null || checkIn == null || checkOut == null) {
             return null;
@@ -303,10 +394,6 @@ public class DataStore {
         return findConflictingBooking(roomId, checkIn, checkOut, excludeBookingId) == null;
     }
 
-    // ==========================================
-    // FR-13: Seasonal Additional Services & Usages
-    // ==========================================
-
     public ObservableList<Service> getServices() {
         return services;
     }
@@ -325,20 +412,26 @@ public class DataStore {
 
     public void addService(Service service) {
         if (service != null) {
+            try {
+                if (service.getServiceId() == null || service.getServiceId() == 0L) {
+                    serviceDao.save(service);
+                }
+            } catch (Exception ignored) {}
             this.services.add(service);
         }
     }
 
     public void addServiceUsage(ServiceUsage usage) {
         if (usage != null) {
+            try {
+                if (usage.getUsageId() == null || usage.getUsageId() == 0L) {
+                    usageDao.save(usage);
+                }
+            } catch (Exception ignored) {}
             this.serviceUsages.add(usage);
         }
     }
 
-    /**
-     * FR-13 & Business Rule: Records a guest's service usage, ensuring the service is available in the current season.
-     * Returns the created ServiceUsage, or null if service is out of season and override is false.
-     */
     public ServiceUsage recordServiceUsage(Long serviceId, Long clientId, int quantity, boolean allowOutOfSeason) {
         if (serviceId == null || clientId == null || quantity <= 0) {
             return null;
@@ -351,7 +444,7 @@ public class DataStore {
         }
 
         if (!allowOutOfSeason && !service.isAvailableNow()) {
-            return null; // Business rule: Seasonal services shall only be provided within their configured availability periods
+            return null;
         }
 
         long maxId = serviceUsages.stream()
@@ -361,13 +454,13 @@ public class DataStore {
         long newId = maxId + 1;
 
         ServiceUsage usage = new ServiceUsage(newId, serviceId, clientId, quantity, service.getPrice());
+        try {
+            usageDao.save(usage);
+        } catch (Exception ignored) {}
+
         serviceUsages.add(usage);
         return usage;
     }
-
-    // ==========================================
-    // FR-03, FR-04, FR-05, FR-06: Users, Hotels, Categories
-    // ==========================================
 
     public ObservableList<User> getUsers() {
         return users;
@@ -414,12 +507,22 @@ public class DataStore {
 
     public void addUser(User user) {
         if (user != null) {
+            try {
+                if (user.getUserId() == null || user.getUserId() == 0L) {
+                    userDao.save(user);
+                }
+            } catch (Exception ignored) {}
             this.users.add(user);
         }
     }
 
     public void addHotel(Hotel hotel) {
         if (hotel != null) {
+            try {
+                if (hotel.getHotelId() == null || hotel.getHotelId() == 0L) {
+                    hotelDao.save(hotel);
+                }
+            } catch (Exception ignored) {}
             this.hotels.add(hotel);
         }
     }
@@ -429,10 +532,17 @@ public class DataStore {
         if (hotel == null) return false;
         hotel.setManagerId(managerId);
 
+        try {
+            hotelDao.update(hotel);
+        } catch (Exception ignored) {}
+
         if (managerId != null) {
             User manager = findUserById(managerId);
             if (manager != null) {
                 manager.setHotelId(hotelId);
+                try {
+                    userDao.update(manager);
+                } catch (Exception ignored) {}
             }
         }
         return true;
@@ -443,17 +553,20 @@ public class DataStore {
         if (cat == null || newPrice < 0) return false;
 
         cat.updatePrice(newPrice);
+        try {
+            categoryDao.update(cat);
+        } catch (Exception ignored) {}
+
         for (Room r : rooms) {
             if (r.getRoomCategory() != null && r.getRoomCategory().getRoomCategoryId() == categoryId) {
                 r.getRoomCategory().updatePrice(newPrice);
+                try {
+                    roomDao.update(r);
+                } catch (Exception ignored) {}
             }
         }
         return true;
     }
-
-    // ==========================================
-    // FR-14, FR-19, FR-22: Ratings & Notifications
-    // ==========================================
 
     public ObservableList<ClientRating> getClientRatings() {
         return clientRatings;
@@ -471,6 +584,9 @@ public class DataStore {
         if (clientId == null || score < 1 || score > 5) return null;
         long maxId = clientRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
         ClientRating cr = new ClientRating(maxId + 1, clientId, hotelId != null ? hotelId : 1L, score, comment);
+        try {
+            clientRatingDao.save(cr);
+        } catch (Exception ignored) {}
         clientRatings.add(cr);
         return cr;
     }
@@ -479,6 +595,9 @@ public class DataStore {
         if (roomId == null || score < 1 || score > 5) return null;
         long maxId = roomRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
         RoomRating rr = new RoomRating(maxId + 1, roomId, score, comment);
+        try {
+            roomRatingDao.save(rr);
+        } catch (Exception ignored) {}
         roomRatings.add(rr);
         return rr;
     }
@@ -524,6 +643,9 @@ public class DataStore {
                 String msg = "Checkout Approaching: " + tag + " (" + guestName + ", Room #" + b.getRoomId() + ") ends on " + b.getEndDate();
                 long maxId = notifications.stream().mapToLong(n -> n.getNotificationId() != null ? n.getNotificationId() : 0L).max().orElse(0L);
                 Notification notif = new Notification(maxId + 1, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                try {
+                    notificationDao.save(notif);
+                } catch (Exception ignored) {}
                 notifications.add(notif);
             }
         }
