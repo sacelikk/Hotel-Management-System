@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(150),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     role VARCHAR(50) NOT NULL,
-    hotel_id BIGINT
+    hotel_id BIGINT,
+    created_by_user_id BIGINT
 );
 
 -- 2. HOTELS TABLE (FR-04, FR-05)

@@ -78,17 +78,14 @@
     </VBox>
 
     <!-- SAĞ TARAF: Büyütülmüş Siyah Yan Panel (Genişlik: 500px) -->
-    <StackPane maxWidth="600.0" minWidth="440.0" prefWidth="500.0" HBox.hgrow="NEVER">
+    <StackPane maxWidth="600.0" minWidth="440.0" prefWidth="500.0" HBox.hgrow="NEVER"
+               style="-fx-background-color: linear-gradient(to bottom right, #0f172a, #1e3a5f, #0f172a);">
         <children>
-            <!-- 1. Arka Plan Fotoğrafı -->
-            <ImageView fx:id="bgImageView" fitHeight="700.0" fitWidth="500.0" preserveRatio="false">
-                <image>
-                    <Image url="@images/hotel_bg.jpg" />
-                </image>
-            </ImageView>
+            <!-- 1. Arka Plan Fotoğrafı (varsa HelloController tarafından güvenle yüklenir) -->
+            <ImageView fx:id="bgImageView" fitHeight="700.0" fitWidth="500.0" preserveRatio="false" />
 
             <!-- 2. Karartma Katmanı -->
-            <Pane style="-fx-background-color: rgba(15, 23, 42, 0.82);" />
+            <Pane style="-fx-background-color: rgba(15, 23, 42, 0.72);" />
 
             <!-- 3. İçerik -->
             <VBox alignment="CENTER" spacing="24.0">

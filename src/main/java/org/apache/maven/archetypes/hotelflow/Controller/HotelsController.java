@@ -88,30 +88,60 @@ public class HotelsController {
             return new SimpleStringProperty(owner != null ? owner.getFullName() : "Owner #" + oId);
         });
 
-        filteredHotels = new FilteredList<>(masterHotels, p -> true);
+        filteredHotels = new FilteredList<>(masterHotels, this::isHotelAccessibleToCurrentUser);
         hotelsTable.setItems(filteredHotels);
     }
 
+    private boolean isHotelAccessibleToCurrentUser(Hotel h) {
+        if (h == null) return false;
+        User current = UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return true;
+        }
+        if (current.getRole() == Role.OWNER) {
+            return h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+        }
+        if (current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST) {
+            return current.getHotelId() != null && current.getHotelId().equals(h.getHotelId());
+        }
+        return false;
+    }
+
     private void setupFilters() {
-        searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            String q = newVal != null ? newVal.trim().toLowerCase() : "";
-            filteredHotels.setPredicate(h -> {
-                if (q.isEmpty()) return true;
-                return (h.getName() != null && h.getName().toLowerCase().contains(q))
-                        || (h.getAddress() != null && h.getAddress().toLowerCase().contains(q))
-                        || (h.getEmail() != null && h.getEmail().toLowerCase().contains(q))
-                        || String.valueOf(h.getHotelId()).contains(q);
-            });
-            hotelsTable.refresh();
-            updateKpisAndStatus();
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> applySearchFilter());
+        applySearchFilter();
+    }
+
+    private void applySearchFilter() {
+        String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase() : "";
+        filteredHotels.setPredicate(h -> {
+            if (!isHotelAccessibleToCurrentUser(h)) return false;
+            if (q.isEmpty()) return true;
+            return (h.getName() != null && h.getName().toLowerCase().contains(q))
+                    || (h.getAddress() != null && h.getAddress().toLowerCase().contains(q))
+                    || (h.getEmail() != null && h.getEmail().toLowerCase().contains(q))
+                    || String.valueOf(h.getHotelId()).contains(q);
         });
+        hotelsTable.refresh();
+        updateKpisAndStatus();
     }
 
     private void updateKpisAndStatus() {
-        int total = masterHotels.size();
-        long managed = masterHotels.stream().filter(h -> h.getManagerId() != null).count();
+        List<Hotel> scopedHotels = masterHotels.stream()
+                .filter(this::isHotelAccessibleToCurrentUser)
+                .collect(Collectors.toList());
+
+        int total = scopedHotels.size();
+        long managed = scopedHotels.stream().filter(h -> h.getManagerId() != null).count();
         long unassigned = total - managed;
-        int roomsCount = DataStore.getInstance().getRooms().size();
+
+        java.util.Set<Long> scopedIds = scopedHotels.stream()
+                .map(Hotel::getHotelId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        long roomsCount = DataStore.getInstance().getRooms().stream()
+                .filter(r -> r.getHotelId() != null && scopedIds.contains(r.getHotelId()))
+                .count();
 
         if (lblTotalHotels != null) lblTotalHotels.setText(String.valueOf(total));
         if (lblManagedHotels != null) lblManagedHotels.setText(String.valueOf(managed));
@@ -119,8 +149,95 @@ public class HotelsController {
         if (lblTotalHotelRooms != null) lblTotalHotelRooms.setText(String.valueOf(roomsCount));
 
         if (statusMessageLabel != null) {
-            statusMessageLabel.setText("Showing " + filteredHotels.size() + " hotel properties in directory.");
+            statusMessageLabel.setText("Showing " + filteredHotels.size() + " of your hotel properties.");
         }
+    }
+
+    private List<User> getManagersForCurrentOwner() {
+        User current = UserSession.getInstance().getCurrentUser();
+        return DataStore.getInstance().getUsers().stream()
+                .filter(u -> u.getRole() == Role.MANAGER)
+                .filter(u -> {
+                    if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+                        return true;
+                    }
+                    if (current.getRole() == Role.OWNER) {
+                        if (u.getCreatedByUserId() != null) {
+                            return u.getCreatedByUserId().equals(current.getUserId());
+                        }
+                        if (u.getHotelId() != null) {
+                            Hotel h = DataStore.getInstance().findHotelById(u.getHotelId());
+                            return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+                        }
+                        return false;
+                    }
+                    return false;
+                })
+                .collect(Collectors.toList());
+    }
+
+    private Optional<User> showQuickCreateManagerDialog() {
+        Dialog<User> mgrDialog = new Dialog<>();
+        mgrDialog.setTitle("Create New Manager Account (FR-05)");
+        mgrDialog.setHeaderText("Owner Portal: Create a new General Manager for your hotels");
+
+        ButtonType createBtn = new ButtonType("Create Manager", ButtonBar.ButtonData.OK_DONE);
+        mgrDialog.getDialogPane().getButtonTypes().addAll(createBtn, ButtonType.CANCEL);
+
+        GridPane g = new GridPane();
+        g.setHgap(12);
+        g.setVgap(12);
+        g.setPadding(new Insets(20, 20, 10, 10));
+
+        TextField usernameField = new TextField();
+        usernameField.setPromptText("e.g. ahmet.manager");
+        PasswordField passwordField = new PasswordField();
+        passwordField.setPromptText("Password (e.g. 123)");
+        TextField fullNameField = new TextField();
+        fullNameField.setPromptText("e.g. Ahmet Yilmaz");
+        TextField emailField = new TextField();
+        emailField.setPromptText("e.g. ahmet@hotel.com");
+
+        g.add(new Label("Username *:"), 0, 0);
+        g.add(usernameField, 1, 0);
+        g.add(new Label("Password *:"), 0, 1);
+        g.add(passwordField, 1, 1);
+        g.add(new Label("Full Name *:"), 0, 2);
+        g.add(fullNameField, 1, 2);
+        g.add(new Label("Email *:"), 0, 3);
+        g.add(emailField, 1, 3);
+
+        mgrDialog.getDialogPane().setContent(g);
+
+        mgrDialog.setResultConverter(btn -> {
+            if (btn == createBtn) {
+                String uName = usernameField.getText() != null ? usernameField.getText().trim() : "";
+                String pwd = passwordField.getText() != null ? passwordField.getText().trim() : "";
+                String fName = fullNameField.getText() != null ? fullNameField.getText().trim() : "";
+                String email = emailField.getText() != null ? emailField.getText().trim() : "";
+
+                if (uName.isEmpty() || pwd.isEmpty() || fName.isEmpty() || email.isEmpty()) {
+                    showAlert(Alert.AlertType.ERROR, "Missing Fields", "Please complete all required fields.");
+                    return null;
+                }
+                if (DataStore.getInstance().findUserByUsername(uName) != null) {
+                    showAlert(Alert.AlertType.ERROR, "Duplicate Username", "Username '" + uName + "' is already taken.");
+                    return null;
+                }
+
+                User current = UserSession.getInstance().getCurrentUser();
+                String hashed = org.apache.maven.archetypes.hotelflow.Util.PasswordUtil.hashPassword(pwd);
+                User newMgr = new User(null, uName, hashed, fName, email, Role.MANAGER, null);
+                if (current != null && current.getUserId() != null) {
+                    newMgr.setCreatedByUserId(current.getUserId());
+                }
+                DataStore.getInstance().addUser(newMgr);
+                return newMgr;
+            }
+            return null;
+        });
+
+        return mgrDialog.showAndWait();
     }
 
     @FXML
@@ -149,13 +266,20 @@ public class HotelsController {
         TextField emailField = new TextField();
         emailField.setPromptText("e.g. royal@varna-hotels.bg");
 
-        List<User> availableManagers = DataStore.getInstance().getUsers().stream()
-                .filter(u -> u.getRole() == Role.MANAGER)
-                .collect(Collectors.toList());
+        List<User> availableManagers = getManagersForCurrentOwner();
 
         ComboBox<User> managerCombo = new ComboBox<>();
         managerCombo.getItems().addAll(availableManagers);
-        managerCombo.setPromptText("Optional: Assign initial manager");
+        managerCombo.setPromptText(availableManagers.isEmpty() ? "No managers yet — click + New Manager" : "Optional: Assign initial manager");
+
+        Button btnNewMgr = new Button("+ New Manager");
+        btnNewMgr.setStyle("-fx-background-color: #059669; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 5; -fx-cursor: hand;");
+        btnNewMgr.setOnAction(e -> showQuickCreateManagerDialog().ifPresent(created -> {
+            managerCombo.getItems().add(created);
+            managerCombo.setValue(created);
+        }));
+
+        javafx.scene.layout.HBox managerRow = new javafx.scene.layout.HBox(8, managerCombo, btnNewMgr);
 
         grid.add(new Label("Hotel Name *:"), 0, 0);
         grid.add(nameField, 1, 0);
@@ -166,7 +290,7 @@ public class HotelsController {
         grid.add(new Label("Email *:"), 0, 3);
         grid.add(emailField, 1, 3);
         grid.add(new Label("Assign Manager:"), 0, 4);
-        grid.add(managerCombo, 1, 4);
+        grid.add(managerRow, 1, 4);
 
         dialog.getDialogPane().setContent(grid);
 
@@ -195,8 +319,7 @@ public class HotelsController {
         Optional<Hotel> result = dialog.showAndWait();
         result.ifPresent(hotel -> {
             DataStore.getInstance().addHotel(hotel);
-            hotelsTable.refresh();
-            updateKpisAndStatus();
+            applySearchFilter();
             showAlert(Alert.AlertType.INFORMATION, "Success", "Hotel '" + hotel.getName() + "' created successfully!");
         });
     }
@@ -221,24 +344,34 @@ public class HotelsController {
         grid.setVgap(12);
         grid.setPadding(new Insets(20, 20, 10, 10));
 
-        List<User> managers = DataStore.getInstance().getUsers().stream()
-                .filter(u -> u.getRole() == Role.MANAGER)
-                .collect(Collectors.toList());
+        List<User> managers = getManagersForCurrentOwner();
 
         ComboBox<User> managerCombo = new ComboBox<>();
         managerCombo.getItems().addAll(managers);
+        managerCombo.setPromptText(managers.isEmpty() ? "Click + New Manager to create one" : "Select your manager");
 
         if (selected.getManagerId() != null) {
             User currentMgr = DataStore.getInstance().findUserById(selected.getManagerId());
-            if (currentMgr != null) managerCombo.setValue(currentMgr);
+            if (currentMgr != null && managers.contains(currentMgr)) {
+                managerCombo.setValue(currentMgr);
+            }
         } else if (!managers.isEmpty()) {
             managerCombo.setValue(managers.get(0));
         }
 
+        Button btnNewMgr = new Button("+ New Manager");
+        btnNewMgr.setStyle("-fx-background-color: #059669; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 5; -fx-cursor: hand;");
+        btnNewMgr.setOnAction(e -> showQuickCreateManagerDialog().ifPresent(created -> {
+            managerCombo.getItems().add(created);
+            managerCombo.setValue(created);
+        }));
+
+        javafx.scene.layout.HBox managerRow = new javafx.scene.layout.HBox(8, managerCombo, btnNewMgr);
+
         grid.add(new Label("Hotel:"), 0, 0);
         grid.add(new Label(selected.getName() + " (#" + selected.getHotelId() + ")"), 1, 0);
         grid.add(new Label("Select Manager *:"), 0, 1);
-        grid.add(managerCombo, 1, 1);
+        grid.add(managerRow, 1, 1);
 
         dialog.getDialogPane().setContent(grid);
 

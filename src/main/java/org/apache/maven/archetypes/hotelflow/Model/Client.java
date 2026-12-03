@@ -110,4 +110,11 @@ public class Client {
     public void setRiskReason(String riskReason) {
         this.riskReason = riskReason;
     }
+
+    @Override
+    public String toString() {
+        String idPart = clientId != null ? "#" + clientId + " - " : "";
+        String riskPart = isRisky ? " [RISKY]" : "";
+        return idPart + (fullName != null ? fullName : "Client") + riskPart;
+    }
 }

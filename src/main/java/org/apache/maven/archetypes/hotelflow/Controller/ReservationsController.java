@@ -48,9 +48,33 @@ public class ReservationsController {
 
         colClientId.setCellValueFactory(cellData ->
                 new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getClientId()));
+        colClientId.setCellFactory(col -> new TableCell<Booking, Long>() {
+            @Override
+            protected void updateItem(Long clientId, boolean empty) {
+                super.updateItem(clientId, empty);
+                if (empty || clientId == null) {
+                    setText(null);
+                } else {
+                    org.apache.maven.archetypes.hotelflow.Model.Client c = DataStore.getInstance().findClientById(clientId);
+                    setText(c != null ? c.getFullName() + " (#" + clientId + ")" : "Client #" + clientId);
+                }
+            }
+        });
 
         colRoomId.setCellValueFactory(cellData ->
                 new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getRoomId()));
+        colRoomId.setCellFactory(col -> new TableCell<Booking, Long>() {
+            @Override
+            protected void updateItem(Long roomId, boolean empty) {
+                super.updateItem(roomId, empty);
+                if (empty || roomId == null) {
+                    setText(null);
+                } else {
+                    org.apache.maven.archetypes.hotelflow.Model.Room r = DataStore.getInstance().findRoomById(roomId);
+                    setText(r != null ? "Room #" + r.getRoomNumber() : "Room #" + roomId);
+                }
+            }
+        });
 
         colStartDate.setCellValueFactory(cellData ->
                 new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getStartDate()));
@@ -98,8 +122,27 @@ public class ReservationsController {
         });
     }
 
+    private boolean isBookingAccessibleToCurrentUser(Booking booking) {
+        if (booking == null) return false;
+        org.apache.maven.archetypes.hotelflow.Model.User current =
+                org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == org.apache.maven.archetypes.hotelflow.Model.Role.ADMINISTRATOR) {
+            return true;
+        }
+        org.apache.maven.archetypes.hotelflow.Model.Room room =
+                booking.getRoomId() != null ? DataStore.getInstance().findRoomById(booking.getRoomId()) : null;
+        if (room == null || room.getHotelId() == null) {
+            return false;
+        }
+        if (current.getRole() == org.apache.maven.archetypes.hotelflow.Model.Role.OWNER) {
+            org.apache.maven.archetypes.hotelflow.Model.Hotel h = DataStore.getInstance().findHotelById(room.getHotelId());
+            return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+        }
+        return current.getHotelId() != null && current.getHotelId().equals(room.getHotelId());
+    }
+
     private void loadBookingData() {
-        filteredBookingList = new FilteredList<>(masterBookingList, p -> true);
+        filteredBookingList = new FilteredList<>(masterBookingList, this::isBookingAccessibleToCurrentUser);
         bookingsTable.setItems(filteredBookingList);
         updateStatusLabel();
     }
@@ -117,9 +160,14 @@ public class ReservationsController {
         String statusFilter = statusFilterCombo.getValue();
 
         filteredBookingList.setPredicate(booking -> {
+            if (!isBookingAccessibleToCurrentUser(booking)) return false;
+
+            org.apache.maven.archetypes.hotelflow.Model.Client c =
+                    booking.getClientId() != null ? DataStore.getInstance().findClientById(booking.getClientId()) : null;
             boolean matchesSearch = searchText.isEmpty()
                     || (booking.getBookingNumber() != null && booking.getBookingNumber().toLowerCase().contains(searchText))
-                    || String.valueOf(booking.getClientId()).contains(searchText);
+                    || String.valueOf(booking.getClientId()).contains(searchText)
+                    || (c != null && c.getFullName() != null && c.getFullName().toLowerCase().contains(searchText));
 
             boolean matchesStatus = statusFilter == null
                     || statusFilter.equals("ALL")
@@ -139,9 +187,8 @@ public class ReservationsController {
     private void handleResetFilters() {
         searchField.clear();
         statusFilterCombo.setValue("ALL");
-        filteredBookingList.setPredicate(p -> true);
+        applyFilter();
         bookingsTable.refresh();
-        updateStatusLabel();
     }
 
     @FXML
@@ -154,6 +201,11 @@ public class ReservationsController {
 
         if (selected.getStatus() == BookingStatus.CANCELLED) {
             showAlert(Alert.AlertType.INFORMATION, "Already Cancelled", "This booking is already cancelled.");
+            return;
+        }
+
+        if (selected.getStatus() == BookingStatus.COMPLETED) {
+            showAlert(Alert.AlertType.ERROR, "Cannot Cancel", "Booking " + selected.getBookingNumber() + " is already COMPLETED (checked out) and cannot be cancelled.");
             return;
         }
 
@@ -175,12 +227,26 @@ public class ReservationsController {
             return;
         }
 
+        if (selected.getStatus() == BookingStatus.COMPLETED) {
+            showAlert(Alert.AlertType.ERROR, "Cannot Check-In", "Cannot check-in: Booking " + selected.getBookingNumber() + " is already COMPLETED (checked out).");
+            return;
+        }
+
         if (selected.getStatus() == BookingStatus.CHECKED_IN) {
             showAlert(Alert.AlertType.INFORMATION, "Already Checked-In", "Client is already checked-in.");
             return;
         }
 
-        CheckIn checkIn = DataStore.getInstance().performCheckIn(selected.getBookingId());
+        TextInputDialog formDialog = new TextInputDialog("ID/Passport Verified | Registration Form Signed | Keycard Issued");
+        formDialog.setTitle("Check-In Registration Form (FR-15 / FR-18)");
+        formDialog.setHeaderText("Guest Arrival Form Content for Booking " + selected.getBookingNumber());
+        formDialog.setContentText("Form Content / Notes:");
+        java.util.Optional<String> formInput = formDialog.showAndWait();
+        if (formInput.isEmpty()) {
+            return;
+        }
+
+        CheckIn checkIn = DataStore.getInstance().performCheckIn(selected.getBookingId(), formInput.get().trim());
 
         if (checkIn != null) {
             bookingsTable.refresh();
@@ -218,9 +284,8 @@ public class ReservationsController {
                 newBooking.setStatus(BookingStatus.CONFIRMED);
 
                 DataStore.getInstance().addBooking(newBooking);
-                filteredBookingList.setPredicate(p -> true);
+                applyFilter();
                 bookingsTable.refresh();
-                updateStatusLabel();
 
                 showAlert(Alert.AlertType.INFORMATION, "Success", "Reservation " + newBooking.getBookingNumber() + " created successfully!");
             }

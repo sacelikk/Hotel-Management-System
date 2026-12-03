@@ -11,9 +11,12 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import org.apache.maven.archetypes.hotelflow.Model.Client;
+import org.apache.maven.archetypes.hotelflow.Model.Hotel;
+import org.apache.maven.archetypes.hotelflow.Model.Role;
 import org.apache.maven.archetypes.hotelflow.Model.Season;
 import org.apache.maven.archetypes.hotelflow.Model.Service;
 import org.apache.maven.archetypes.hotelflow.Model.ServiceUsage;
+import org.apache.maven.archetypes.hotelflow.Model.User;
 import org.apache.maven.archetypes.hotelflow.Util.DataStore;
 
 import java.math.BigDecimal;
@@ -30,6 +33,7 @@ public class ServicesController {
 
     // Filters
     @FXML private TextField searchField;
+    @FXML private ComboBox<Hotel> hotelFilterCombo;
     @FXML private ComboBox<String> seasonFilterCombo;
     @FXML private ComboBox<String> statusFilterCombo;
     @FXML private Label statusMessageLabel;
@@ -37,6 +41,7 @@ public class ServicesController {
     // Tab 1: Services Catalog
     @FXML private TableView<Service> servicesTable;
     @FXML private TableColumn<Service, Long> colServiceId;
+    @FXML private TableColumn<Service, String> colHotel;
     @FXML private TableColumn<Service, String> colServiceName;
     @FXML private TableColumn<Service, String> colDescription;
     @FXML private TableColumn<Service, String> colSeason;
@@ -65,7 +70,7 @@ public class ServicesController {
         setupServicesTable();
         setupUsagesTable();
         setupFilters();
-        updateKpisAndStatus();
+        applyFilters();
     }
 
     private void setupKPIs() {
@@ -77,6 +82,13 @@ public class ServicesController {
 
     private void setupServicesTable() {
         colServiceId.setCellValueFactory(data -> new SimpleObjectProperty<>(data.getValue().getServiceId()));
+        if (colHotel != null) {
+            colHotel.setCellValueFactory(data -> {
+                Long hId = data.getValue().getHotelId();
+                Hotel h = hId != null ? DataStore.getInstance().findHotelById(hId) : null;
+                return new SimpleStringProperty(h != null ? h.getName() : (hId != null ? "Hotel #" + hId : "-"));
+            });
+        }
         colServiceName.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getName()));
         colDescription.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getDescription()));
 
@@ -163,7 +175,48 @@ public class ServicesController {
         usagesTable.setItems(filteredUsages);
     }
 
+    private java.util.List<Hotel> getAccessibleHotelsForCurrentUser() {
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return new java.util.ArrayList<>(DataStore.getInstance().getHotels());
+        }
+        if (current.getRole() == Role.OWNER) {
+            return DataStore.getInstance().getHotels().stream()
+                    .filter(h -> h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
+        if ((current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST) && current.getHotelId() != null) {
+            Hotel assigned = DataStore.getInstance().findHotelById(current.getHotelId());
+            return assigned != null ? java.util.Collections.singletonList(assigned) : java.util.Collections.emptyList();
+        }
+        return java.util.Collections.emptyList();
+    }
+
+    private Long getSelectedHotelFilterId() {
+        Hotel selected = hotelFilterCombo != null ? hotelFilterCombo.getValue() : null;
+        return selected != null ? selected.getHotelId() : null;
+    }
+
     private void setupFilters() {
+        if (hotelFilterCombo != null) {
+            Hotel allOption = new Hotel(null, null, null, "ALL Hotels", "", "", "") {
+                @Override
+                public String toString() { return "ALL Hotels"; }
+            };
+            java.util.List<Hotel> accessibleHotels = getAccessibleHotelsForCurrentUser();
+            User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+            if (current != null && (current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST)) {
+                hotelFilterCombo.getItems().setAll(accessibleHotels);
+                if (!accessibleHotels.isEmpty()) hotelFilterCombo.setValue(accessibleHotels.get(0));
+                hotelFilterCombo.setDisable(true);
+            } else {
+                hotelFilterCombo.getItems().add(allOption);
+                hotelFilterCombo.getItems().addAll(accessibleHotels);
+                hotelFilterCombo.setValue(allOption);
+            }
+            hotelFilterCombo.valueProperty().addListener((obs, oldVal, newVal) -> applyFilters());
+        }
+
         seasonFilterCombo.getItems().addAll("ALL Seasons", "SPRING", "SUMMER", "AUTUMN", "WINTER", "ALL_YEAR");
         seasonFilterCombo.setValue("ALL Seasons");
 
@@ -175,13 +228,36 @@ public class ServicesController {
         statusFilterCombo.valueProperty().addListener((obs, oldVal, newVal) -> applyFilters());
     }
 
+    private boolean isServiceAccessibleToCurrentUser(Service s) {
+        if (s == null) return false;
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return true;
+        }
+        if (current.getRole() == Role.OWNER) {
+            if (s.getHotelId() == null) return false;
+            Hotel h = DataStore.getInstance().findHotelById(s.getHotelId());
+            return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+        }
+        if (current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST) {
+            return current.getHotelId() != null && current.getHotelId().equals(s.getHotelId());
+        }
+        return false;
+    }
+
     private void applyFilters() {
         String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase() : "";
+        Long selectedHotelId = getSelectedHotelFilterId();
         String season = seasonFilterCombo.getValue();
         String status = statusFilterCombo.getValue();
 
         // 1. Filter Services
         filteredServices.setPredicate(s -> {
+            if (!isServiceAccessibleToCurrentUser(s)) return false;
+            if (selectedHotelId != null && (s.getHotelId() == null || !s.getHotelId().equals(selectedHotelId))) {
+                return false;
+            }
+
             boolean matchSearch = q.isEmpty()
                     || (s.getName() != null && s.getName().toLowerCase().contains(q))
                     || (s.getDescription() != null && s.getDescription().toLowerCase().contains(q))
@@ -200,9 +276,13 @@ public class ServicesController {
 
         // 2. Filter Usages
         filteredUsages.setPredicate(u -> {
+            Service s = DataStore.getInstance().findServiceById(u.getServiceId());
+            if (s != null && !isServiceAccessibleToCurrentUser(s)) return false;
+            if (selectedHotelId != null && (s == null || s.getHotelId() == null || !s.getHotelId().equals(selectedHotelId))) {
+                return false;
+            }
             if (q.isEmpty()) return true;
             Client c = DataStore.getInstance().findClientById(u.getClientId());
-            Service s = DataStore.getInstance().findServiceById(u.getServiceId());
             String cName = c != null ? c.getFullName().toLowerCase() : "";
             String sName = s != null ? s.getName().toLowerCase() : "";
             return cName.contains(q) || sName.contains(q) || String.valueOf(u.getUsageId()).contains(q);
@@ -214,11 +294,24 @@ public class ServicesController {
     }
 
     private void updateKpisAndStatus() {
-        int totalServices = masterServices.size();
-        long inSeason = masterServices.stream().filter(Service::isAvailableNow).count();
-        int totalUsages = masterUsages.size();
+        Long selectedHotelId = getSelectedHotelFilterId();
+        java.util.List<Service> scopedServices = masterServices.stream()
+                .filter(this::isServiceAccessibleToCurrentUser)
+                .filter(s -> selectedHotelId == null || (s.getHotelId() != null && s.getHotelId().equals(selectedHotelId)))
+                .collect(java.util.stream.Collectors.toList());
+        java.util.List<ServiceUsage> scopedUsages = masterUsages.stream()
+                .filter(u -> {
+                    Service s = DataStore.getInstance().findServiceById(u.getServiceId());
+                    if (s != null && !isServiceAccessibleToCurrentUser(s)) return false;
+                    return selectedHotelId == null || (s != null && s.getHotelId() != null && s.getHotelId().equals(selectedHotelId));
+                })
+                .collect(java.util.stream.Collectors.toList());
 
-        BigDecimal revenue = masterUsages.stream()
+        int totalServices = scopedServices.size();
+        long inSeason = scopedServices.stream().filter(Service::isAvailableNow).count();
+        int totalUsages = scopedUsages.size();
+
+        BigDecimal revenue = scopedUsages.stream()
                 .map(ServiceUsage::getTotalPrice)
                 .filter(p -> p != null)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -236,6 +329,9 @@ public class ServicesController {
     @FXML
     private void handleResetFilters() {
         searchField.clear();
+        if (hotelFilterCombo != null && !hotelFilterCombo.isDisabled() && !hotelFilterCombo.getItems().isEmpty()) {
+            hotelFilterCombo.setValue(hotelFilterCombo.getItems().get(0));
+        }
         seasonFilterCombo.setValue("ALL Seasons");
         statusFilterCombo.setValue("ALL Statuses");
         applyFilters();
@@ -270,6 +366,26 @@ public class ServicesController {
         grid.setVgap(12);
         grid.setPadding(new Insets(20, 20, 10, 10));
 
+        java.util.List<Hotel> accessibleHotels = getAccessibleHotelsForCurrentUser();
+        if (accessibleHotels.isEmpty()) {
+            showAlert(Alert.AlertType.WARNING, "Hotel Required",
+                    "Please register a hotel first in 'My Hotels' before adding seasonal services.");
+            return;
+        }
+
+        ComboBox<Hotel> hotelCombo = new ComboBox<>();
+        hotelCombo.getItems().addAll(accessibleHotels);
+        Long activeFilterId = getSelectedHotelFilterId();
+        Hotel preselected = activeFilterId != null
+                ? accessibleHotels.stream().filter(h -> activeFilterId.equals(h.getHotelId())).findFirst().orElse(accessibleHotels.get(0))
+                : accessibleHotels.get(0);
+        hotelCombo.setValue(preselected);
+
+        User currentUser = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (currentUser != null && (currentUser.getRole() == Role.MANAGER || currentUser.getRole() == Role.RECEPTIONIST)) {
+            hotelCombo.setDisable(true);
+        }
+
         TextField nameField = new TextField();
         nameField.setPromptText("e.g. Roof-top Jacuzzi & Wine");
 
@@ -283,19 +399,27 @@ public class ServicesController {
         seasonCombo.getItems().setAll(Season.values());
         seasonCombo.setValue(Season.ALL_YEAR);
 
-        grid.add(new Label("Service Name *:"), 0, 0);
-        grid.add(nameField, 1, 0);
-        grid.add(new Label("Description:"), 0, 1);
-        grid.add(descField, 1, 1);
-        grid.add(new Label("Unit Price (€) *:"), 0, 2);
-        grid.add(priceField, 1, 2);
-        grid.add(new Label("Seasonal Availability *:"), 0, 3);
-        grid.add(seasonCombo, 1, 3);
+        grid.add(new Label("Hotel *:"), 0, 0);
+        grid.add(hotelCombo, 1, 0);
+        grid.add(new Label("Service Name *:"), 0, 1);
+        grid.add(nameField, 1, 1);
+        grid.add(new Label("Description:"), 0, 2);
+        grid.add(descField, 1, 2);
+        grid.add(new Label("Unit Price (€) *:"), 0, 3);
+        grid.add(priceField, 1, 3);
+        grid.add(new Label("Seasonal Availability *:"), 0, 4);
+        grid.add(seasonCombo, 1, 4);
 
         dialog.getDialogPane().setContent(grid);
 
         dialog.setResultConverter(btn -> {
             if (btn == saveBtn) {
+                Hotel selectedHotel = hotelCombo.getValue();
+                if (selectedHotel == null) {
+                    showAlert(Alert.AlertType.ERROR, "Hotel Required", "Please select a hotel for this service.");
+                    return null;
+                }
+
                 String name = nameField.getText() != null ? nameField.getText().trim() : "";
                 String desc = descField.getText() != null ? descField.getText().trim() : "";
                 String priceStr = priceField.getText() != null ? priceField.getText().trim() : "";
@@ -314,7 +438,7 @@ public class ServicesController {
                     return null;
                 }
 
-                return new Service(null, 1L, name, desc, price, seasonCombo.getValue());
+                return new Service(null, selectedHotel.getHotelId(), name, desc, price, seasonCombo.getValue());
             }
             return null;
         });
@@ -346,7 +470,11 @@ public class ServicesController {
         if (!clientCombo.getItems().isEmpty()) clientCombo.setValue(clientCombo.getItems().get(0));
 
         ComboBox<Service> serviceCombo = new ComboBox<>();
-        serviceCombo.getItems().addAll(DataStore.getInstance().getServices());
+        Long selectedHotelId = getSelectedHotelFilterId();
+        DataStore.getInstance().getServices().stream()
+                .filter(this::isServiceAccessibleToCurrentUser)
+                .filter(s -> selectedHotelId == null || (s.getHotelId() != null && s.getHotelId().equals(selectedHotelId)))
+                .forEach(serviceCombo.getItems()::add);
         if (!serviceCombo.getItems().isEmpty()) serviceCombo.setValue(serviceCombo.getItems().get(0));
 
         Spinner<Integer> qtySpinner = new Spinner<>(1, 20, 1);

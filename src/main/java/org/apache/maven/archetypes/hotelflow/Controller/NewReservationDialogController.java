@@ -1,31 +1,28 @@
 package org.apache.maven.archetypes.hotelflow.Controller;
 
-import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
-import org.apache.maven.archetypes.hotelflow.Model.Booking;
-import org.apache.maven.archetypes.hotelflow.Model.BookingType;
-import org.apache.maven.archetypes.hotelflow.Model.CancellationType;
-import org.apache.maven.archetypes.hotelflow.Model.Client;
-import org.apache.maven.archetypes.hotelflow.Model.Room;
+import org.apache.maven.archetypes.hotelflow.Model.*;
 import org.apache.maven.archetypes.hotelflow.Util.DataStore;
+import org.apache.maven.archetypes.hotelflow.Util.UserSession;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 public class NewReservationDialogController {
 
-    @FXML private TextField clientIdField;
-    @FXML private TextField roomIdField;
+    @FXML private Label hotelScopeLabel;
+    @FXML private ComboBox<Client> clientCombo;
+    @FXML private ComboBox<Room> roomCombo;
     @FXML private DatePicker checkInDatePicker;
     @FXML private DatePicker checkOutDatePicker;
     @FXML private ComboBox<BookingType> bookingTypeCombo;
     @FXML private ComboBox<CancellationType> cancellationTypeCombo;
     @FXML private Label errorLabel;
 
-    private List<Client> availableClients;
     private Booking createdBooking;
     private boolean saved = false;
 
@@ -42,55 +39,75 @@ public class NewReservationDialogController {
 
         checkInDatePicker.setValue(LocalDate.now());
         checkOutDatePicker.setValue(LocalDate.now().plusDays(2));
+
+        loadClientsAndScopedRooms(DataStore.getInstance().getClients());
     }
 
     public void setAvailableClients(List<Client> clients) {
-        this.availableClients = clients;
+        loadClientsAndScopedRooms(clients != null ? clients : DataStore.getInstance().getClients());
     }
 
-    private List<Client> getAvailableClients() {
-        if (this.availableClients != null) {
-            return this.availableClients;
+    private void loadClientsAndScopedRooms(List<Client> clients) {
+        clientCombo.getItems().setAll(clients);
+        if (!clientCombo.getItems().isEmpty()) {
+            clientCombo.setValue(clientCombo.getItems().get(0));
         }
-        return DataStore.getInstance().getClients();
+
+        User currentUser = UserSession.getInstance().getCurrentUser();
+        List<Room> scopedRooms = DataStore.getInstance().getRooms().stream()
+                .filter(r -> r.getRoomStatus() != RoomStatus.MAINTENANCE)
+                .filter(r -> {
+                    if (currentUser == null || currentUser.getRole() == Role.ADMINISTRATOR) {
+                        return true;
+                    }
+                    if (currentUser.getRole() == Role.OWNER) {
+                        Hotel h = r.getHotelId() != null ? DataStore.getInstance().findHotelById(r.getHotelId()) : null;
+                        return h != null && h.getOwnerId() != null && h.getOwnerId().equals(currentUser.getUserId());
+                    }
+                    return currentUser.getHotelId() != null && currentUser.getHotelId().equals(r.getHotelId());
+                })
+                .collect(Collectors.toList());
+
+        roomCombo.getItems().setAll(scopedRooms);
+        if (!scopedRooms.isEmpty()) {
+            roomCombo.setValue(scopedRooms.get(0));
+        } else {
+            roomCombo.setPromptText("No rooms registered in this hotel");
+        }
+
+        if (hotelScopeLabel != null && currentUser != null && currentUser.getHotelId() != null) {
+            Hotel h = DataStore.getInstance().findHotelById(currentUser.getHotelId());
+            if (h != null) {
+                hotelScopeLabel.setText("Booking for hotel: " + h.getName() + " (only rooms in this hotel are shown).");
+            }
+        }
     }
 
     @FXML
     private void handleSave() {
         errorLabel.setVisible(false);
 
-        String clientText = clientIdField.getText() != null ? clientIdField.getText().trim() : "";
-        String roomText = roomIdField.getText() != null ? roomIdField.getText().trim() : "";
+        Client matchedClient = clientCombo.getValue();
+        Room selectedRoom = roomCombo.getValue();
         LocalDate checkIn = checkInDatePicker.getValue();
         LocalDate checkOut = checkOutDatePicker.getValue();
 
-        if (clientText.isEmpty() || roomText.isEmpty() || checkIn == null || checkOut == null) {
-            showError("Please fill in all required fields.");
-            return;
-        }
-
-        Long clientId;
-        Long roomId;
-        try {
-            clientId = Long.parseLong(clientText);
-            roomId = Long.parseLong(roomText);
-        } catch (NumberFormatException e) {
-            showError("Client ID and Room ID must be numeric.");
-            return;
-        }
-
-        // 1. Müşteri Sistemde Var mı Kontrolü (FR-09)
-        Client matchedClient = getAvailableClients().stream()
-                .filter(c -> c.getClientId() != null && c.getClientId().equals(clientId))
-                .findFirst()
-                .orElse(null);
-
         if (matchedClient == null) {
-            showError("Client ID #" + clientId + " not found! Please register the client in the Clients tab first.");
+            showError("Please select a registered client (add one in Clients tab if needed).");
             return;
         }
 
-        // 2. Tarih Doğrulamaları (FR-11: check-out must be strictly after check-in)
+        if (selectedRoom == null) {
+            showError("No room selected! Please make sure your hotel has rooms registered in Rooms & Status.");
+            return;
+        }
+
+        if (checkIn == null || checkOut == null) {
+            showError("Please select both Check-In and Check-Out dates.");
+            return;
+        }
+
+        // 1. Tarih Doğrulamaları (FR-11: check-out must be strictly after check-in)
         if (checkIn.isBefore(LocalDate.now())) {
             showError("Check-In date cannot be in the past.");
             return;
@@ -101,26 +118,21 @@ public class NewReservationDialogController {
             return;
         }
 
-        // 3. Oda Var mı Kontrolü (Opsiyonel oda doğrulaması)
-        ObservableList<Room> knownRooms = DataStore.getInstance().getRooms();
-        if (!knownRooms.isEmpty()) {
-            boolean roomExists = knownRooms.stream()
-                    .anyMatch(r -> r.getRoomId() != null && r.getRoomId().equals(roomId));
-            if (!roomExists) {
-                showError("Room ID #" + roomId + " does not exist! Please check the 'Rooms & Status' tab for valid room IDs.");
-                return;
-            }
+        // 2. Bakımdaki oda kontrolü
+        if (selectedRoom.getRoomStatus() == RoomStatus.MAINTENANCE) {
+            showError("Room #" + selectedRoom.getRoomNumber() + " is currently under MAINTENANCE.");
+            return;
         }
 
-        // 4. Oda Çakışma Kontrolü (FR-11: Room Availability / Conflict Check)
-        Booking conflict = DataStore.getInstance().findConflictingBooking(roomId, checkIn, checkOut, null);
+        // 3. Oda Çakışma Kontrolü (FR-11: Room Availability / Conflict Check)
+        Booking conflict = DataStore.getInstance().findConflictingBooking(selectedRoom.getRoomId(), checkIn, checkOut, null);
         if (conflict != null) {
-            showError("Room #" + roomId + " is not available! Conflicts with active Booking " +
+            showError("Room #" + selectedRoom.getRoomNumber() + " is not available! Conflicts with active Booking " +
                     conflict.getBookingNumber() + " (" + conflict.getStartDate() + " to " + conflict.getEndDate() + ").");
             return;
         }
 
-        // 5. Riskli Müşteri Uyarısı (FR-12: Risky Client Notification)
+        // 4. Riskli Müşteri Uyarısı (FR-12: Risky Client Notification)
         if (matchedClient.isRisky()) {
             Alert warningAlert = new Alert(Alert.AlertType.CONFIRMATION);
             warningAlert.setTitle("Warning: Risky Client (FR-12)");
@@ -140,10 +152,10 @@ public class NewReservationDialogController {
         BookingType bType = bookingTypeCombo.getValue();
         CancellationType cType = cancellationTypeCombo.getValue();
 
-        org.apache.maven.archetypes.hotelflow.Model.User currentUser = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        User currentUser = UserSession.getInstance().getCurrentUser();
         Long receptionistId = (currentUser != null && currentUser.getUserId() != null) ? currentUser.getUserId() : 4L;
 
-        this.createdBooking = new Booking(null, null, clientId, roomId, receptionistId, bType, cType, checkIn, checkOut);
+        this.createdBooking = new Booking(null, null, matchedClient.getClientId(), selectedRoom.getRoomId(), receptionistId, bType, cType, checkIn, checkOut);
         this.saved = true;
 
         closeWindow();
@@ -156,7 +168,7 @@ public class NewReservationDialogController {
     }
 
     private void closeWindow() {
-        Stage stage = (Stage) clientIdField.getScene().getWindow();
+        Stage stage = (Stage) clientCombo.getScene().getWindow();
         stage.close();
     }
 

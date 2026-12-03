@@ -44,7 +44,9 @@ public class DatabaseInitializer {
 
             userDao.save(uAdmin);
             userDao.save(uOwner);
+            uManager.setCreatedByUserId(uOwner.getUserId());
             userDao.save(uManager);
+            uReceptionist.setCreatedByUserId(uManager.getUserId());
             userDao.save(uReceptionist);
 
             // 2. Initial Hotels

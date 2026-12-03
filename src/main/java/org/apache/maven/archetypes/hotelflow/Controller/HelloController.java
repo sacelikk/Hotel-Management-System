@@ -52,6 +52,14 @@ public class HelloController {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH);
         dateLabel.setText(LocalDate.now().format(formatter));
 
+        // Arka plan görseli varsa güvenle yükle (yoksa koyu gradient arka plan görünür)
+        if (bgImageView != null) {
+            java.net.URL bgUrl = HelloApplication.class.getResource("images/hotel_bg.jpg");
+            if (bgUrl != null) {
+                bgImageView.setImage(new javafx.scene.image.Image(bgUrl.toExternalForm()));
+            }
+        }
+
         // Test kullanıcıları
         mockUsers.put("admin", new User(1L, "admin", "123", "System Administrator", "admin@hotelflow.com", Role.ADMINISTRATOR));
         mockUsers.put("owner", new User(2L, "owner", "123", "Hotel Owner", "owner@hotelflow.com", Role.OWNER));

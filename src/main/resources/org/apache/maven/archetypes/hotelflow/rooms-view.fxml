@@ -24,9 +24,9 @@
             </Label>
         </VBox>
         <HBox spacing="8.0">
-            <Button onAction="#handleManagePricing" text="⚙ Manage Category Rates"
+            <Button fx:id="btnManageRates" onAction="#handleManagePricing" text="⚙ Manage Category Rates"
                     style="-fx-background-color: #0f172a; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 16; -fx-cursor: hand;" />
-            <Button onAction="#handleNewRoom" text="+ Add New Room"
+            <Button fx:id="btnAddNewRoom" onAction="#handleNewRoom" text="+ Add New Room"
                     style="-fx-background-color: #2563eb; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 16; -fx-cursor: hand;" />
         </HBox>
     </HBox>
@@ -61,16 +61,19 @@
     <!-- Filtreleme Çubuğu -->
     <HBox alignment="CENTER_LEFT" spacing="12.0"
           style="-fx-background-color: white; -fx-padding: 12 16; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8;">
-        <TextField fx:id="searchField" promptText="Search Room # (e.g. 201, 305)..." prefWidth="250.0"
+        <TextField fx:id="searchField" promptText="Search Room # (e.g. 201, 305)..." prefWidth="200.0"
                    style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6; -fx-padding: 6 10;" />
 
-        <ComboBox fx:id="floorFilterCombo" promptText="Floor" prefWidth="120.0"
+        <ComboBox fx:id="hotelFilterCombo" promptText="Hotel" prefWidth="170.0"
                   style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
 
-        <ComboBox fx:id="categoryFilterCombo" promptText="Category" prefWidth="140.0"
+        <ComboBox fx:id="floorFilterCombo" promptText="Floor" prefWidth="115.0"
                   style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
 
-        <ComboBox fx:id="statusFilterCombo" promptText="Status" prefWidth="140.0"
+        <ComboBox fx:id="categoryFilterCombo" promptText="Category" prefWidth="135.0"
+                  style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
+
+        <ComboBox fx:id="statusFilterCombo" promptText="Status" prefWidth="135.0"
                   style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
 
         <Region HBox.hgrow="ALWAYS" />
@@ -83,7 +86,8 @@
     <TableView fx:id="roomsTable" VBox.vgrow="ALWAYS"
                style="-fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8;">
         <columns>
-            <TableColumn fx:id="colRoomNumber" text="Room No" prefWidth="100.0" />
+            <TableColumn fx:id="colHotel" text="Hotel" prefWidth="150.0" />
+            <TableColumn fx:id="colRoomNumber" text="Room No" prefWidth="95.0" />
             <TableColumn fx:id="colFloor" text="Floor" prefWidth="80.0" />
             <TableColumn fx:id="colCategory" text="Category" prefWidth="130.0" />
             <TableColumn fx:id="colCapacity" text="Capacity" prefWidth="90.0" />

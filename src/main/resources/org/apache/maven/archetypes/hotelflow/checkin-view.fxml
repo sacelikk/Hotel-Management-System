@@ -17,7 +17,7 @@
                     <Font name="System Bold" size="20.0" />
                 </font>
             </Label>
-            <Label text="Manage front desk arrivals, assign room keys, and complete departures." textFill="#64748b">
+            <Label text="Monitor active in-house guests and complete departures (check-ins are started from Reservations)." textFill="#64748b">
                 <font>
                     <Font size="13.0" />
                 </font>
@@ -53,11 +53,9 @@
 
     <!-- Alt Aksiyon Çubuğu -->
     <HBox alignment="CENTER_RIGHT" spacing="12.0">
-        <Label fx:id="statusMessageLabel" text="Select a stay record to perform actions." textFill="#64748b" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+        <Label fx:id="statusMessageLabel" text="Select an active stay record to complete check-out." textFill="#64748b" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
         <Button onAction="#handleCompleteCheckOut" text="🚪 Complete Check-Out"
                 style="-fx-background-color: #ea580c; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 18; -fx-cursor: hand;" />
-        <Button onAction="#handleRegisterArrival" text="🔑 Register Arrival (Check-In)"
-                style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 8 18; -fx-cursor: hand;" />
     </HBox>
 
 </VBox>

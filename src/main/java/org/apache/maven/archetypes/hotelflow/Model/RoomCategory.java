@@ -91,4 +91,9 @@ public class RoomCategory {
     public void setHotelId(int hotelId) {
         HotelId = hotelId;
     }
+
+    @Override
+    public String toString() {
+        return (name != null ? name : "Category") + String.format(java.util.Locale.US, " (€%.2f / night)", basePrice);
+    }
 }

@@ -144,10 +144,8 @@ public class DashboardController {
 
         switch (role) {
             case ADMINISTRATOR:
+                // FR-03 & 4.1: Administrator manages Owner accounts and administrative reporting only
                 setButtonVisible(btnManageOwners, true);
-                setButtonVisible(btnHotels, true);
-                setButtonVisible(btnRooms, true);
-                setButtonVisible(btnServices, true);
                 setButtonVisible(btnReports, true);
                 break;
             case OWNER:

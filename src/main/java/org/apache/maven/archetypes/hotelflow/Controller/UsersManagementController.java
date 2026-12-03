@@ -144,11 +144,38 @@ public class UsersManagementController {
         roleFilterCombo.valueProperty().addListener((obs, oldVal, newVal) -> applyFilters());
     }
 
+    private boolean isUserVisibleToCurrentSession(User u) {
+        if (u == null) return false;
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return true;
+        }
+        if (current.getRole() == Role.MANAGER) {
+            return u.getRole() == Role.RECEPTIONIST
+                    && current.getHotelId() != null
+                    && current.getHotelId().equals(u.getHotelId());
+        }
+        if (current.getRole() == Role.OWNER) {
+            if (u.getRole() != Role.MANAGER) return false;
+            if (u.getCreatedByUserId() != null) {
+                return u.getCreatedByUserId().equals(current.getUserId());
+            }
+            if (u.getHotelId() != null) {
+                Hotel h = DataStore.getInstance().findHotelById(u.getHotelId());
+                return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+            }
+            return false;
+        }
+        return false;
+    }
+
     private void applyFilters() {
         String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase() : "";
         String roleStr = roleFilterCombo.getValue();
 
         filteredUsers.setPredicate(u -> {
+            if (!isUserVisibleToCurrentSession(u)) return false;
+
             boolean matchSearch = q.isEmpty()
                     || (u.getUsername() != null && u.getUsername().toLowerCase().contains(q))
                     || (u.getFullName() != null && u.getFullName().toLowerCase().contains(q))
@@ -166,8 +193,11 @@ public class UsersManagementController {
     }
 
     private void updateKpisAndStatus() {
-        int total = masterUsers.size();
-        long active = masterUsers.stream().filter(User::isActive).count();
+        java.util.List<User> scoped = masterUsers.stream()
+                .filter(this::isUserVisibleToCurrentSession)
+                .collect(java.util.stream.Collectors.toList());
+        int total = scoped.size();
+        long active = scoped.stream().filter(User::isActive).count();
         long targetCount = filteredUsers.size();
 
         if (lblTotalUsers != null) lblTotalUsers.setText(String.valueOf(total));
@@ -206,13 +236,65 @@ public class UsersManagementController {
         TextField emailField = new TextField();
         emailField.setPromptText("e.g. maria@varna-hotels.bg");
 
-        ComboBox<Role> roleCombo = new ComboBox<>();
-        roleCombo.getItems().setAll(Role.values());
-        roleCombo.setValue(targetRole != null ? targetRole : Role.RECEPTIONIST);
+        org.apache.maven.archetypes.hotelflow.Model.User currentUser =
+                org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
 
+        ComboBox<Role> roleCombo = new ComboBox<>();
+        if (currentUser != null && currentUser.getRole() == Role.MANAGER) {
+            roleCombo.getItems().setAll(Role.RECEPTIONIST);
+            roleCombo.setValue(Role.RECEPTIONIST);
+        } else if (currentUser != null && currentUser.getRole() == Role.OWNER) {
+            roleCombo.getItems().setAll(Role.MANAGER);
+            roleCombo.setValue(Role.MANAGER);
+        } else {
+            roleCombo.getItems().setAll(Role.values());
+            roleCombo.setValue(targetRole != null ? targetRole : Role.OWNER);
+        }
+
+        Label hotelLabel = new Label("Assigned Hotel:");
         ComboBox<Hotel> hotelCombo = new ComboBox<>();
-        hotelCombo.getItems().addAll(DataStore.getInstance().getHotels());
-        if (!hotelCombo.getItems().isEmpty()) hotelCombo.setValue(hotelCombo.getItems().get(0));
+        hotelCombo.setPromptText("None / Assign later");
+
+        // Filter available hotels based on logged-in user's scope
+        if (currentUser != null && currentUser.getRole() == Role.OWNER) {
+            DataStore.getInstance().getHotels().stream()
+                    .filter(h -> h.getOwnerId() != null && h.getOwnerId().equals(currentUser.getUserId()))
+                    .forEach(hotelCombo.getItems()::add);
+        } else if (currentUser != null && currentUser.getRole() == Role.MANAGER && currentUser.getHotelId() != null) {
+            Hotel mgrHotel = DataStore.getInstance().findHotelById(currentUser.getHotelId());
+            if (mgrHotel != null) {
+                hotelCombo.getItems().add(mgrHotel);
+                hotelCombo.setValue(mgrHotel);
+                hotelCombo.setDisable(true);
+            }
+        } else {
+            hotelCombo.getItems().addAll(DataStore.getInstance().getHotels());
+        }
+
+        Label ownerHint = new Label("Owners are not tied to a single hotel; they can create & manage their own hotels after login.");
+        ownerHint.setStyle("-fx-text-fill: #64748b; -fx-font-size: 11px;");
+        ownerHint.setWrapText(true);
+        ownerHint.setMaxWidth(260);
+
+        Runnable updateHotelVisibility = () -> {
+            Role selectedRole = roleCombo.getValue();
+            boolean needsHotel = (selectedRole == Role.MANAGER || selectedRole == Role.RECEPTIONIST);
+            hotelLabel.setVisible(needsHotel);
+            hotelLabel.setManaged(needsHotel);
+            hotelCombo.setVisible(needsHotel);
+            hotelCombo.setManaged(needsHotel);
+            boolean showOwnerHint = (selectedRole == Role.OWNER);
+            ownerHint.setVisible(showOwnerHint);
+            ownerHint.setManaged(showOwnerHint);
+            if (needsHotel && hotelCombo.getValue() == null && !hotelCombo.getItems().isEmpty() && selectedRole == Role.RECEPTIONIST) {
+                hotelCombo.setValue(hotelCombo.getItems().get(0));
+            }
+            if (dialog.getDialogPane().getScene() != null && dialog.getDialogPane().getScene().getWindow() != null) {
+                dialog.getDialogPane().getScene().getWindow().sizeToScene();
+            }
+        };
+        roleCombo.valueProperty().addListener((obs, oldV, newV) -> updateHotelVisibility.run());
+        updateHotelVisibility.run();
 
         grid.add(new Label("Username *:"), 0, 0);
         grid.add(usernameField, 1, 0);
@@ -224,8 +306,9 @@ public class UsersManagementController {
         grid.add(emailField, 1, 3);
         grid.add(new Label("Role *:"), 0, 4);
         grid.add(roleCombo, 1, 4);
-        grid.add(new Label("Assigned Hotel:"), 0, 5);
+        grid.add(hotelLabel, 0, 5);
         grid.add(hotelCombo, 1, 5);
+        grid.add(ownerHint, 1, 6);
 
         dialog.getDialogPane().setContent(grid);
 
@@ -247,10 +330,17 @@ public class UsersManagementController {
                     return null;
                 }
 
-                Long hId = hotelCombo.getValue() != null ? hotelCombo.getValue().getHotelId() : null;
+                Role chosenRole = roleCombo.getValue();
+                Long hId = (chosenRole == Role.MANAGER || chosenRole == Role.RECEPTIONIST) && hotelCombo.getValue() != null
+                        ? hotelCombo.getValue().getHotelId()
+                        : null;
                 String hashedPwd = org.apache.maven.archetypes.hotelflow.Util.PasswordUtil.hashPassword(pwd);
 
-                return new User(null, uName, hashedPwd, fName, email, roleCombo.getValue(), hId);
+                User created = new User(null, uName, hashedPwd, fName, email, chosenRole, hId);
+                if (currentUser != null && currentUser.getUserId() != null) {
+                    created.setCreatedByUserId(currentUser.getUserId());
+                }
+                return created;
             }
             return null;
         });

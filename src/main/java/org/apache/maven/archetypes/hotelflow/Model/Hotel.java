@@ -132,4 +132,9 @@ public class Hotel {
     public void setRooms(List<Room> rooms) {
         this.rooms = rooms;
     }
+
+    @Override
+    public String toString() {
+        return (name != null ? name : "Hotel") + (hotelId != null ? " (#" + hotelId + ")" : "");
+    }
 }

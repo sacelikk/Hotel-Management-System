@@ -200,7 +200,9 @@ public class DataStore {
         User uAdmin = new User(1L, "admin", "123", "System Administrator", "admin@hotelflow.com", Role.ADMINISTRATOR);
         User uOwner = new User(2L, "owner", "123", "Alexander Vance (Owner)", "owner@hotelflow.com", Role.OWNER);
         User uManager = new User(3L, "manager", "123", "Viktor Stoyanov (Manager)", "manager@hotelflow.com", Role.MANAGER, 1L);
+        uManager.setCreatedByUserId(2L);
         User uReceptionist = new User(4L, "receptionist", "123", "Maria Petrova (Front Desk)", "receptionist@hotelflow.com", Role.RECEPTIONIST, 1L);
+        uReceptionist.setCreatedByUserId(3L);
         users.addAll(uAdmin, uOwner, uManager, uReceptionist);
 
         // 9. Sistem Otelleri
@@ -386,7 +388,7 @@ public class DataStore {
     }
 
     public boolean cancelBooking(Booking booking, CancellationType cancellationType) {
-        if (booking == null || booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking == null || booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.COMPLETED) {
             return false;
         }
         booking.cancel(cancellationType != null ? cancellationType : CancellationType.FREE);
@@ -444,9 +446,7 @@ public class DataStore {
             }
 
             boolean isOccupied = bookings.stream()
-                    .filter(b -> b.getRoomId() != null &&
-                            (b.getRoomId().equals(room.getRoomId()) ||
-                             (room.getRoomNumber() != null && room.getRoomNumber().equals(String.valueOf(b.getRoomId())))))
+                    .filter(b -> b.getRoomId() != null && b.getRoomId().equals(room.getRoomId()))
                     .anyMatch(b -> b.getStatus() == BookingStatus.CHECKED_IN || b.getStatus() == BookingStatus.CONFIRMED);
 
             RoomStatus target = isOccupied ? RoomStatus.OCCUPIED : RoomStatus.AVAILABLE;
@@ -468,7 +468,7 @@ public class DataStore {
     public CheckIn performCheckIn(Long bookingId, String formContent) {
         if (bookingId == null) return null;
         Booking booking = findBookingById(bookingId);
-        if (booking == null || booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking == null || booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.COMPLETED) {
             return null;
         }
 

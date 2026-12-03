@@ -37,6 +37,9 @@ public class User {
     @Column(name = "hotel_id")
     private Long hotelId;
 
+    @Column(name = "created_by_user_id")
+    private Long createdByUserId;
+
     public User() {
         this.active = true;
     }
@@ -129,6 +132,14 @@ public class User {
 
     public void setHotelId(Long hotelId) {
         this.hotelId = hotelId;
+    }
+
+    public Long getCreatedByUserId() {
+        return createdByUserId;
+    }
+
+    public void setCreatedByUserId(Long createdByUserId) {
+        this.createdByUserId = createdByUserId;
     }
 
     @Override

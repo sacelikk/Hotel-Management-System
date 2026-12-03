@@ -21,11 +21,13 @@ public class RoomsController {
     @FXML private Label lblMaintenanceRooms;
 
     @FXML private TextField searchField;
+    @FXML private ComboBox<Hotel> hotelFilterCombo;
     @FXML private ComboBox<String> floorFilterCombo;
     @FXML private ComboBox<String> categoryFilterCombo;
     @FXML private ComboBox<String> statusFilterCombo;
 
     @FXML private TableView<Room> roomsTable;
+    @FXML private TableColumn<Room, String> colHotel;
     @FXML private TableColumn<Room, String> colRoomNumber;
     @FXML private TableColumn<Room, String> colFloor;
     @FXML private TableColumn<Room, String> colCategory;
@@ -33,6 +35,9 @@ public class RoomsController {
     @FXML private TableColumn<Room, String> colPrice;
     @FXML private TableColumn<Room, RoomStatus> colStatus;
     @FXML private TableColumn<Room, String> colCurrentGuest;
+
+    @FXML private Button btnManageRates;
+    @FXML private Button btnAddNewRoom;
 
     @FXML private Label statusMessageLabel;
 
@@ -42,13 +47,37 @@ public class RoomsController {
     @FXML
     public void initialize() {
         DataStore.getInstance().syncRoomStatuses();
+        applyRoleRestrictions();
         setupColumns();
         loadRoomsData();
         setupFilters();
         updateKpiCounts();
     }
 
+    private void applyRoleRestrictions() {
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        boolean canManageInventory = current == null
+                || current.getRole() == Role.OWNER
+                || current.getRole() == Role.MANAGER;
+        if (btnManageRates != null) {
+            btnManageRates.setVisible(canManageInventory);
+            btnManageRates.setManaged(canManageInventory);
+        }
+        if (btnAddNewRoom != null) {
+            btnAddNewRoom.setVisible(canManageInventory);
+            btnAddNewRoom.setManaged(canManageInventory);
+        }
+    }
+
     private void setupColumns() {
+        if (colHotel != null) {
+            colHotel.setCellValueFactory(data -> {
+                Long hId = data.getValue().getHotelId();
+                Hotel h = hId != null ? DataStore.getInstance().findHotelById(hId) : null;
+                return new SimpleStringProperty(h != null ? h.getName() : (hId != null ? "Hotel #" + hId : "-"));
+            });
+        }
+
         colRoomNumber.setCellValueFactory(data ->
                 new SimpleStringProperty("Room #" + (data.getValue().getRoomNumber() != null ? data.getValue().getRoomNumber() : data.getValue().getRoomId())));
 
@@ -111,9 +140,7 @@ public class RoomsController {
         }
 
         Booking active = DataStore.getInstance().getBookings().stream()
-                .filter(b -> b.getRoomId() != null &&
-                        (b.getRoomId().equals(room.getRoomId()) ||
-                         (room.getRoomNumber() != null && room.getRoomNumber().equals(String.valueOf(b.getRoomId())))))
+                .filter(b -> b.getRoomId() != null && b.getRoomId().equals(room.getRoomId()))
                 .filter(b -> b.getStatus() == BookingStatus.CHECKED_IN || b.getStatus() == BookingStatus.CONFIRMED)
                 .findFirst()
                 .orElse(null);
@@ -128,13 +155,66 @@ public class RoomsController {
         return "Vacant - Ready for Booking";
     }
 
+    private boolean isRoomAccessibleToCurrentUser(Room room) {
+        if (room == null) return false;
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return true;
+        }
+        if (current.getRole() == Role.OWNER) {
+            if (room.getHotelId() == null) return false;
+            Hotel h = DataStore.getInstance().findHotelById(room.getHotelId());
+            return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+        }
+        if (current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST) {
+            return current.getHotelId() != null && current.getHotelId().equals(room.getHotelId());
+        }
+        return false;
+    }
+
     private void loadRoomsData() {
-        filteredRooms = new FilteredList<>(masterRooms, p -> true);
+        filteredRooms = new FilteredList<>(masterRooms, this::isRoomAccessibleToCurrentUser);
         roomsTable.setItems(filteredRooms);
         updateStatusMessage();
     }
 
+    private java.util.List<Hotel> getAccessibleHotelsForCurrentUser() {
+        User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == Role.ADMINISTRATOR) {
+            return new java.util.ArrayList<>(DataStore.getInstance().getHotels());
+        }
+        if (current.getRole() == Role.OWNER) {
+            return DataStore.getInstance().getHotels().stream()
+                    .filter(h -> h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
+        if ((current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST) && current.getHotelId() != null) {
+            Hotel assigned = DataStore.getInstance().findHotelById(current.getHotelId());
+            return assigned != null ? java.util.Collections.singletonList(assigned) : java.util.Collections.emptyList();
+        }
+        return java.util.Collections.emptyList();
+    }
+
     private void setupFilters() {
+        if (hotelFilterCombo != null) {
+            Hotel allOption = new Hotel(null, null, null, "ALL Hotels", "", "", "") {
+                @Override
+                public String toString() { return "ALL Hotels"; }
+            };
+            java.util.List<Hotel> accessibleHotels = getAccessibleHotelsForCurrentUser();
+            User current = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+            if (current != null && (current.getRole() == Role.MANAGER || current.getRole() == Role.RECEPTIONIST)) {
+                hotelFilterCombo.getItems().setAll(accessibleHotels);
+                if (!accessibleHotels.isEmpty()) hotelFilterCombo.setValue(accessibleHotels.get(0));
+                hotelFilterCombo.setDisable(true);
+            } else {
+                hotelFilterCombo.getItems().add(allOption);
+                hotelFilterCombo.getItems().addAll(accessibleHotels);
+                hotelFilterCombo.setValue(allOption);
+            }
+            hotelFilterCombo.valueProperty().addListener((obs, oldVal, newVal) -> applyFilters());
+        }
+
         floorFilterCombo.getItems().addAll("ALL Floors", "Floor 1", "Floor 2", "Floor 3", "Floor 4");
         floorFilterCombo.setValue("ALL Floors");
 
@@ -150,14 +230,25 @@ public class RoomsController {
         statusFilterCombo.valueProperty().addListener((obs, oldVal, newVal) -> applyFilters());
     }
 
+    private Long getSelectedHotelFilterId() {
+        Hotel selected = hotelFilterCombo != null ? hotelFilterCombo.getValue() : null;
+        return selected != null ? selected.getHotelId() : null;
+    }
+
     private void applyFilters() {
         DataStore.getInstance().syncRoomStatuses();
         String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase() : "";
+        Long selectedHotelId = getSelectedHotelFilterId();
         String floor = floorFilterCombo.getValue();
         String category = categoryFilterCombo.getValue();
         String status = statusFilterCombo.getValue();
 
         filteredRooms.setPredicate(room -> {
+            if (!isRoomAccessibleToCurrentUser(room)) return false;
+
+            boolean matchesHotel = selectedHotelId == null
+                    || (room.getHotelId() != null && room.getHotelId().equals(selectedHotelId));
+
             boolean matchesSearch = q.isEmpty()
                     || (room.getRoomNumber() != null && room.getRoomNumber().toLowerCase().contains(q))
                     || String.valueOf(room.getRoomId()).contains(q)
@@ -172,7 +263,7 @@ public class RoomsController {
             boolean matchesStatus = status == null || status.equals("ALL Statuses")
                     || (room.getRoomStatus() != null && room.getRoomStatus().name().equalsIgnoreCase(status));
 
-            return matchesSearch && matchesFloor && matchesCategory && matchesStatus;
+            return matchesHotel && matchesSearch && matchesFloor && matchesCategory && matchesStatus;
         });
 
         roomsTable.refresh();
@@ -181,10 +272,15 @@ public class RoomsController {
     }
 
     private void updateKpiCounts() {
-        int total = masterRooms.size();
-        long available = masterRooms.stream().filter(r -> r.getRoomStatus() == RoomStatus.AVAILABLE).count();
-        long occupied = masterRooms.stream().filter(r -> r.getRoomStatus() == RoomStatus.OCCUPIED).count();
-        long maintenance = masterRooms.stream().filter(r -> r.getRoomStatus() == RoomStatus.MAINTENANCE).count();
+        Long selectedHotelId = getSelectedHotelFilterId();
+        java.util.List<Room> scoped = masterRooms.stream()
+                .filter(this::isRoomAccessibleToCurrentUser)
+                .filter(r -> selectedHotelId == null || (r.getHotelId() != null && r.getHotelId().equals(selectedHotelId)))
+                .collect(java.util.stream.Collectors.toList());
+        int total = scoped.size();
+        long available = scoped.stream().filter(r -> r.getRoomStatus() == RoomStatus.AVAILABLE).count();
+        long occupied = scoped.stream().filter(r -> r.getRoomStatus() == RoomStatus.OCCUPIED).count();
+        long maintenance = scoped.stream().filter(r -> r.getRoomStatus() == RoomStatus.MAINTENANCE).count();
 
         lblTotalRooms.setText(String.valueOf(total));
         lblAvailableRooms.setText(String.valueOf(available));
@@ -193,12 +289,20 @@ public class RoomsController {
     }
 
     private void updateStatusMessage() {
-        statusMessageLabel.setText("Showing " + filteredRooms.size() + " of " + masterRooms.size() + " hotel rooms.");
+        Long selectedHotelId = getSelectedHotelFilterId();
+        long scopedTotal = masterRooms.stream()
+                .filter(this::isRoomAccessibleToCurrentUser)
+                .filter(r -> selectedHotelId == null || (r.getHotelId() != null && r.getHotelId().equals(selectedHotelId)))
+                .count();
+        statusMessageLabel.setText("Showing " + filteredRooms.size() + " of " + scopedTotal + " hotel rooms.");
     }
 
     @FXML
     private void handleResetFilters() {
         searchField.clear();
+        if (hotelFilterCombo != null && !hotelFilterCombo.isDisabled() && !hotelFilterCombo.getItems().isEmpty()) {
+            hotelFilterCombo.setValue(hotelFilterCombo.getItems().get(0));
+        }
         floorFilterCombo.setValue("ALL Floors");
         categoryFilterCombo.setValue("ALL Categories");
         statusFilterCombo.setValue("ALL Statuses");
@@ -248,49 +352,80 @@ public class RoomsController {
         grid.setVgap(10);
         grid.setPadding(new javafx.geometry.Insets(20, 20, 10, 10));
 
+        User currentUser = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+
+        ComboBox<Hotel> hotelCombo = new ComboBox<>();
+        if (currentUser != null && currentUser.getRole() == Role.OWNER) {
+            DataStore.getInstance().getHotels().stream()
+                    .filter(h -> h.getOwnerId() != null && h.getOwnerId().equals(currentUser.getUserId()))
+                    .forEach(hotelCombo.getItems()::add);
+        } else if (currentUser != null && currentUser.getRole() == Role.MANAGER && currentUser.getHotelId() != null) {
+            Hotel assigned = DataStore.getInstance().findHotelById(currentUser.getHotelId());
+            if (assigned != null) {
+                hotelCombo.getItems().add(assigned);
+                hotelCombo.setDisable(true);
+            }
+        } else {
+            hotelCombo.getItems().addAll(DataStore.getInstance().getHotels());
+        }
+        if (!hotelCombo.getItems().isEmpty()) {
+            Long activeFilterId = getSelectedHotelFilterId();
+            Hotel preselected = activeFilterId != null
+                    ? hotelCombo.getItems().stream().filter(h -> activeFilterId.equals(h.getHotelId())).findFirst().orElse(hotelCombo.getItems().get(0))
+                    : hotelCombo.getItems().get(0);
+            hotelCombo.setValue(preselected);
+        }
+
         TextField roomNumField = new TextField();
         roomNumField.setPromptText("e.g. 205");
 
         TextField floorField = new TextField();
         floorField.setPromptText("e.g. 2");
 
-        ComboBox<String> catCombo = new ComboBox<>();
-        catCombo.getItems().addAll("Standard (€85)", "Deluxe (€130)", "Suite (€220)");
-        catCombo.setValue("Standard (€85)");
+        ComboBox<RoomCategory> catCombo = new ComboBox<>();
+        catCombo.getItems().addAll(DataStore.getInstance().getRoomCategories());
+        if (!catCombo.getItems().isEmpty()) {
+            catCombo.setValue(catCombo.getItems().get(0));
+        }
 
-        grid.add(new Label("Room Number:"), 0, 0);
-        grid.add(roomNumField, 1, 0);
-        grid.add(new Label("Floor:"), 0, 1);
-        grid.add(floorField, 1, 1);
-        grid.add(new Label("Category:"), 0, 2);
-        grid.add(catCombo, 1, 2);
+        grid.add(new Label("Hotel *:"), 0, 0);
+        grid.add(hotelCombo, 1, 0);
+        grid.add(new Label("Room Number *:"), 0, 1);
+        grid.add(roomNumField, 1, 1);
+        grid.add(new Label("Floor *:"), 0, 2);
+        grid.add(floorField, 1, 2);
+        grid.add(new Label("Category *:"), 0, 3);
+        grid.add(catCombo, 1, 3);
 
         dialog.getDialogPane().setContent(grid);
 
         dialog.setResultConverter(dialogButton -> {
             if (dialogButton == saveButtonType) {
                 try {
+                    Hotel selectedHotel = hotelCombo.getValue();
+                    if (selectedHotel == null) {
+                        showAlert(Alert.AlertType.ERROR, "Hotel Required", "Please select a hotel first.");
+                        return null;
+                    }
                     String num = roomNumField.getText().trim();
                     int floor = Integer.parseInt(floorField.getText().trim());
                     Integer.parseInt(num);
 
-                    // Duplicate Room Number check
-                    if (DataStore.getInstance().findRoomByNumber(num) != null) {
-                        showAlert(Alert.AlertType.ERROR, "Duplicate", "Room #" + num + " already exists!");
+                    // Duplicate Room Number check within the same hotel
+                    boolean duplicateInHotel = DataStore.getInstance().getRooms().stream()
+                            .anyMatch(r -> r.getHotelId() != null && r.getHotelId().equals(selectedHotel.getHotelId())
+                                    && r.getRoomNumber() != null && r.getRoomNumber().equalsIgnoreCase(num));
+                    if (duplicateInHotel) {
+                        showAlert(Alert.AlertType.ERROR, "Duplicate", "Room #" + num + " already exists in " + selectedHotel.getName() + "!");
                         return null;
                     }
 
-                    String selectedCatName = catCombo.getValue().startsWith("Deluxe") ? "Deluxe"
-                            : (catCombo.getValue().startsWith("Suite") ? "Suite" : "Standard");
-                    RoomCategory cat = DataStore.getInstance().getRoomCategories().stream()
-                            .filter(rc -> rc.getName() != null && rc.getName().equalsIgnoreCase(selectedCatName))
-                            .findFirst()
-                            .orElse(null);
+                    RoomCategory cat = catCombo.getValue();
                     if (cat == null && !DataStore.getInstance().getRoomCategories().isEmpty()) {
                         cat = DataStore.getInstance().getRoomCategories().get(0);
                     }
 
-                    return new Room(null, 1L, cat, num, floor, RoomStatus.AVAILABLE);
+                    return new Room(null, selectedHotel.getHotelId(), cat, num, floor, RoomStatus.AVAILABLE);
                 } catch (Exception ex) {
                     showAlert(Alert.AlertType.ERROR, "Invalid Input", "Please enter valid numeric room number and floor.");
                     return null;

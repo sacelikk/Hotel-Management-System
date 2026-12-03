@@ -5,7 +5,7 @@
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.text.Font?>
 
-<VBox spacing="16.0" prefWidth="480.0" style="-fx-background-color: white; -fx-padding: 24;"
+<VBox spacing="16.0" prefWidth="520.0" style="-fx-background-color: white; -fx-padding: 24;"
       xmlns="http://javafx.com/javafx/17.0.12" xmlns:fx="http://javafx.com/fxml/1"
       fx:controller="org.apache.maven.archetypes.hotelflow.Controller.NewReservationDialogController">
 
@@ -16,7 +16,7 @@
                 <Font name="System Bold" size="20.0" />
             </font>
         </Label>
-        <Label text="Fill in the booking details to register a new reservation." textFill="#64748b">
+        <Label fx:id="hotelScopeLabel" text="Select a registered client and an available room from your hotel." textFill="#64748b">
             <font>
                 <Font size="13.0" />
             </font>
@@ -32,18 +32,18 @@
             <ColumnConstraints percentWidth="50.0" />
         </columnConstraints>
 
-        <!-- Client ID -->
+        <!-- Client Seçimi -->
         <VBox spacing="6.0" GridPane.columnIndex="0" GridPane.rowIndex="0">
-            <Label text="Client ID *" textFill="#334155" style="-fx-font-weight: bold; -fx-font-size: 12px;" />
-            <TextField fx:id="clientIdField" promptText="e.g. 104" prefHeight="38.0"
-                       style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
+            <Label text="Select Client *" textFill="#334155" style="-fx-font-weight: bold; -fx-font-size: 12px;" />
+            <ComboBox fx:id="clientCombo" maxWidth="Infinity" prefHeight="38.0" promptText="Select registered client"
+                      style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
         </VBox>
 
-        <!-- Room ID -->
+        <!-- Room Seçimi (Sadece giriş yapılan otelin odaları) -->
         <VBox spacing="6.0" GridPane.columnIndex="1" GridPane.rowIndex="0">
-            <Label text="Room ID *" textFill="#334155" style="-fx-font-weight: bold; -fx-font-size: 12px;" />
-            <TextField fx:id="roomIdField" promptText="e.g. 302" prefHeight="38.0"
-                       style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
+            <Label text="Select Room (Your Hotel) *" textFill="#334155" style="-fx-font-weight: bold; -fx-font-size: 12px;" />
+            <ComboBox fx:id="roomCombo" maxWidth="Infinity" prefHeight="38.0" promptText="Select hotel room"
+                      style="-fx-background-radius: 6; -fx-border-color: #cbd5e1; -fx-border-radius: 6;" />
         </VBox>
 
         <!-- Check-In Date -->

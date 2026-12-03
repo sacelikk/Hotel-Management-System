@@ -51,7 +51,7 @@
                 <!-- Owner Menüleri -->
                 <Button fx:id="btnHotels" maxWidth="Infinity" alignment="BASELINE_LEFT" text="🏨  My Hotels"
                         style="-fx-background-color: transparent; -fx-text-fill: #cbd5e1; -fx-font-size: 13px; -fx-cursor: hand; -fx-padding: 10 14; -fx-background-radius: 6;"/>
-                <Button fx:id="btnAssignManagers" maxWidth="Infinity" alignment="BASELINE_LEFT" text="👔  Assign Managers"
+                <Button fx:id="btnAssignManagers" maxWidth="Infinity" alignment="BASELINE_LEFT" text="👔  Manage Managers"
                         style="-fx-background-color: transparent; -fx-text-fill: #cbd5e1; -fx-font-size: 13px; -fx-cursor: hand; -fx-padding: 10 14; -fx-background-radius: 6;"/>
 
                 <!-- Manager Menüleri -->
