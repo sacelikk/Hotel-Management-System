@@ -12,8 +12,8 @@ import java.util.stream.Collectors;
 
 /**
  * FR-24: DataStore backed by Hibernate/JPA Data Access Objects.
- * Maintains responsive JavaFX ObservableLists while persisting modifications
- * into PostgreSQL across application restarts.
+ * Maintains responsive JavaFX ObservableLists while persisting creations,
+ * updates, cancellations, and deletions into the database across restarts.
  */
 public class DataStore {
 
@@ -45,6 +45,12 @@ public class DataStore {
     private final RoomRatingDao roomRatingDao = new RoomRatingDao();
     private final NotificationDao notificationDao = new NotificationDao();
 
+    /**
+     * When true, mutations synchronize directly with Hibernate/JPA DAOs.
+     * Set to false during resetToDefault() for fast isolated in-memory unit tests.
+     */
+    private boolean persistenceEnabled = true;
+
     private DataStore() {
         loadData();
     }
@@ -56,7 +62,16 @@ public class DataStore {
         return instance;
     }
 
+    public boolean isPersistenceEnabled() {
+        return persistenceEnabled;
+    }
+
+    public void setPersistenceEnabled(boolean persistenceEnabled) {
+        this.persistenceEnabled = persistenceEnabled;
+    }
+
     public synchronized void resetToDefault() {
+        this.persistenceEnabled = false;
         clearAllLists();
         initSampleData();
     }
@@ -77,6 +92,7 @@ public class DataStore {
     }
 
     public synchronized void loadData() {
+        this.persistenceEnabled = true;
         try {
             DatabaseInitializer.seedInitialDataIfEmpty();
 
@@ -109,13 +125,16 @@ public class DataStore {
                 notifications.addAll(dbNotifs);
                 syncRoomStatuses();
                 refreshExpiringNotifications();
+                ActivityLogger.logInfo("DATASTORE_LOAD", "Loaded database state (" + users.size() + " users, "
+                        + hotels.size() + " hotels, " + rooms.size() + " rooms, " + bookings.size() + " bookings).");
                 return;
             }
         } catch (Exception e) {
-            System.err.println("[DataStore] Could not load from database, initializing sample data: " + e.getMessage());
+            ActivityLogger.logError("DATASTORE_LOAD", "Could not load from database, initializing sample data", e);
         }
 
         // Fallback: in-memory sample initialization
+        this.persistenceEnabled = false;
         clearAllLists();
         initSampleData();
     }
@@ -242,45 +261,180 @@ public class DataStore {
                 .orElse(null);
     }
 
-    public void addClient(Client client) {
-        if (client != null) {
-            try {
-                if (client.getClientId() == null || client.getClientId() == 0L) {
-                    clientDao.save(client);
-                }
-            } catch (Exception ignored) {}
-            if (!this.clients.contains(client)) {
-                this.clients.add(client);
-            }
-        }
+    public Room findRoomByNumber(String roomNumber) {
+        if (roomNumber == null) return null;
+        return rooms.stream()
+                .filter(r -> r.getRoomNumber() != null && r.getRoomNumber().equalsIgnoreCase(roomNumber.trim()))
+                .findFirst()
+                .orElse(null);
     }
 
-    public void addBooking(Booking booking) {
-        if (booking != null) {
+    // ==========================================
+    // Clients CRUD
+    // ==========================================
+
+    public void addClient(Client client) {
+        if (client == null) return;
+        if (persistenceEnabled) {
             try {
-                if (booking.getBookingId() == null || booking.getBookingId() == 0L) {
-                    bookingDao.save(booking);
+                if (client.getClientId() != null) {
+                    client.setClientId(null);
                 }
-            } catch (Exception ignored) {}
-            if (!this.bookings.contains(booking)) {
-                this.bookings.add(booking);
+                clientDao.save(client);
+            } catch (Exception e) {
+                ActivityLogger.logError("CLIENT_CREATE", "Failed to persist client " + client.getFullName(), e);
             }
-            syncRoomStatuses();
+        } else if (client.getClientId() == null) {
+            long maxId = clients.stream().mapToLong(c -> c.getClientId() != null ? c.getClientId() : 0L).max().orElse(100L);
+            client.setClientId(Math.max(100L, maxId) + 1);
         }
+        if (!this.clients.contains(client)) {
+            this.clients.add(client);
+        }
+        ActivityLogger.logInfo("CLIENT_CREATE", "Registered client #" + client.getClientId() + " (" + client.getFullName() + ")");
+    }
+
+    public void updateClient(Client client) {
+        if (client == null) return;
+        if (persistenceEnabled && client.getClientId() != null) {
+            try {
+                clientDao.update(client);
+            } catch (Exception e) {
+                ActivityLogger.logError("CLIENT_UPDATE", "Failed to update client #" + client.getClientId(), e);
+            }
+        }
+        ActivityLogger.logInfo("CLIENT_UPDATE", "Updated client #" + client.getClientId() + " (" + client.getFullName() + ", risky=" + client.isRisky() + ")");
+    }
+
+    // ==========================================
+    // Rooms CRUD
+    // ==========================================
+
+    public void addRoom(Room room) {
+        if (room == null) return;
+        if (persistenceEnabled) {
+            try {
+                if (room.getRoomId() != null) {
+                    room.setRoomId(null);
+                }
+                roomDao.save(room);
+            } catch (Exception e) {
+                ActivityLogger.logError("ROOM_CREATE", "Failed to persist room #" + room.getRoomNumber(), e);
+            }
+        } else if (room.getRoomId() == null) {
+            long maxId = rooms.stream().mapToLong(r -> r.getRoomId() != null ? r.getRoomId() : 0L).max().orElse(100L);
+            room.setRoomId(maxId + 1);
+        }
+        if (!this.rooms.contains(room)) {
+            this.rooms.add(room);
+        }
+        ActivityLogger.logInfo("ROOM_CREATE", "Added room #" + room.getRoomNumber() + " (ID=" + room.getRoomId() + ")");
+    }
+
+    public void updateRoom(Room room) {
+        if (room == null) return;
+        if (persistenceEnabled && room.getRoomId() != null) {
+            try {
+                roomDao.update(room);
+            } catch (Exception e) {
+                ActivityLogger.logError("ROOM_UPDATE", "Failed to update room #" + room.getRoomNumber(), e);
+            }
+        }
+        ActivityLogger.logInfo("ROOM_UPDATE", "Updated room #" + room.getRoomNumber() + " status=" + room.getRoomStatus());
+    }
+
+    // ==========================================
+    // Bookings & Check-Ins CRUD
+    // ==========================================
+
+    public void addBooking(Booking booking) {
+        if (booking == null) return;
+        if (booking.getBookingNumber() == null || booking.getBookingNumber().isBlank()) {
+            long nextSeq = bookings.size() + 1;
+            String candidate = String.format("BK-%d-%03d", LocalDate.now().getYear(), nextSeq);
+            while (isBookingNumberTaken(candidate)) {
+                nextSeq++;
+                candidate = String.format("BK-%d-%03d", LocalDate.now().getYear(), nextSeq);
+            }
+            booking.setBookingNumber(candidate);
+        }
+
+        if (persistenceEnabled) {
+            try {
+                if (booking.getBookingId() != null) {
+                    booking.setBookingId(null);
+                }
+                bookingDao.save(booking);
+            } catch (Exception e) {
+                ActivityLogger.logError("BOOKING_CREATE", "Failed to persist booking " + booking.getBookingNumber(), e);
+            }
+        } else if (booking.getBookingId() == null) {
+            long maxId = bookings.stream().mapToLong(b -> b.getBookingId() != null ? b.getBookingId() : 0L).max().orElse(0L);
+            booking.setBookingId(maxId + 1);
+        }
+
+        if (!this.bookings.contains(booking)) {
+            this.bookings.add(booking);
+        }
+        syncRoomStatuses();
+        ActivityLogger.logInfo("BOOKING_CREATE", "Created booking " + booking.getBookingNumber()
+                + " for client #" + booking.getClientId() + ", room #" + booking.getRoomId());
+    }
+
+    private boolean isBookingNumberTaken(String bookingNumber) {
+        return bookings.stream().anyMatch(b -> bookingNumber.equalsIgnoreCase(b.getBookingNumber()));
+    }
+
+    public boolean cancelBooking(Booking booking, CancellationType cancellationType) {
+        if (booking == null || booking.getStatus() == BookingStatus.CANCELLED) {
+            return false;
+        }
+        booking.cancel(cancellationType != null ? cancellationType : CancellationType.FREE);
+        if (persistenceEnabled && booking.getBookingId() != null) {
+            try {
+                bookingDao.update(booking);
+            } catch (Exception e) {
+                ActivityLogger.logError("BOOKING_CANCEL", "Failed to persist cancellation for " + booking.getBookingNumber(), e);
+            }
+        }
+
+        checkIns.stream()
+                .filter(c -> c.getBookingId() != null && c.getBookingId().equals(booking.getBookingId())
+                        && c.getStatus() == CheckInStatus.CHECKED_IN)
+                .findFirst()
+                .ifPresent(c -> {
+                    c.setStatus(CheckInStatus.CHECKED_OUT);
+                    c.setActualCheckOutTime(LocalDateTime.now());
+                    if (persistenceEnabled && c.getCheckInId() != null) {
+                        try {
+                            checkInDao.update(c);
+                        } catch (Exception e) {
+                            ActivityLogger.logError("CHECKIN_UPDATE", "Failed to update check-in on cancel", e);
+                        }
+                    }
+                });
+
+        syncRoomStatuses();
+        ActivityLogger.logInfo("BOOKING_CANCEL", "Cancelled booking " + booking.getBookingNumber() + " (" + booking.getCancellationType() + ")");
+        return true;
     }
 
     public void addCheckIn(CheckIn checkIn) {
-        if (checkIn != null) {
+        if (checkIn == null) return;
+        if (persistenceEnabled) {
             try {
-                if (checkIn.getCheckInId() == null || checkIn.getCheckInId() == 0L) {
-                    checkInDao.save(checkIn);
+                if (checkIn.getCheckInId() != null) {
+                    checkIn.setCheckInId(null);
                 }
-            } catch (Exception ignored) {}
-            if (!this.checkIns.contains(checkIn)) {
-                this.checkIns.add(checkIn);
+                checkInDao.save(checkIn);
+            } catch (Exception e) {
+                ActivityLogger.logError("CHECKIN_CREATE", "Failed to persist check-in", e);
             }
-            syncRoomStatuses();
         }
+        if (!this.checkIns.contains(checkIn)) {
+            this.checkIns.add(checkIn);
+        }
+        syncRoomStatuses();
     }
 
     public synchronized void syncRoomStatuses() {
@@ -295,15 +449,23 @@ public class DataStore {
                              (room.getRoomNumber() != null && room.getRoomNumber().equals(String.valueOf(b.getRoomId())))))
                     .anyMatch(b -> b.getStatus() == BookingStatus.CHECKED_IN || b.getStatus() == BookingStatus.CONFIRMED);
 
-            if (isOccupied) {
-                room.updateStatus(RoomStatus.OCCUPIED);
-            } else {
-                room.updateStatus(RoomStatus.AVAILABLE);
+            RoomStatus target = isOccupied ? RoomStatus.OCCUPIED : RoomStatus.AVAILABLE;
+            if (room.getRoomStatus() != target) {
+                room.updateStatus(target);
+                if (persistenceEnabled && room.getRoomId() != null) {
+                    try {
+                        roomDao.update(room);
+                    } catch (Exception ignored) {}
+                }
             }
         }
     }
 
     public CheckIn performCheckIn(Long bookingId) {
+        return performCheckIn(bookingId, null);
+    }
+
+    public CheckIn performCheckIn(Long bookingId, String formContent) {
         if (bookingId == null) return null;
         Booking booking = findBookingById(bookingId);
         if (booking == null || booking.getStatus() == BookingStatus.CANCELLED) {
@@ -318,23 +480,33 @@ public class DataStore {
         }
 
         booking.setStatus(BookingStatus.CHECKED_IN);
-        try {
-            bookingDao.update(booking);
-        } catch (Exception ignored) {}
+        if (persistenceEnabled && booking.getBookingId() != null) {
+            try {
+                bookingDao.update(booking);
+            } catch (Exception e) {
+                ActivityLogger.logError("CHECKIN_PERFORM", "Failed to update booking status", e);
+            }
+        }
 
-        long maxId = checkIns.stream()
-                .mapToLong(c -> c.getCheckInId() != null ? c.getCheckInId() : 0L)
-                .max()
-                .orElse(0L);
-        long newId = maxId + 1;
-
-        CheckIn checkIn = new CheckIn(newId, bookingId, LocalDateTime.now(), null, CheckInStatus.CHECKED_IN);
-        try {
-            checkInDao.save(checkIn);
-        } catch (Exception ignored) {}
+        CheckIn checkIn;
+        if (persistenceEnabled) {
+            checkIn = new CheckIn(null, bookingId, LocalDateTime.now(), null, CheckInStatus.CHECKED_IN, formContent);
+            try {
+                checkInDao.save(checkIn);
+            } catch (Exception e) {
+                ActivityLogger.logError("CHECKIN_PERFORM", "Failed to persist CheckIn record", e);
+            }
+        } else {
+            long maxId = checkIns.stream()
+                    .mapToLong(c -> c.getCheckInId() != null ? c.getCheckInId() : 0L)
+                    .max()
+                    .orElse(0L);
+            checkIn = new CheckIn(maxId + 1, bookingId, LocalDateTime.now(), null, CheckInStatus.CHECKED_IN, formContent);
+        }
 
         checkIns.add(checkIn);
         syncRoomStatuses();
+        ActivityLogger.logInfo("CHECKIN_PERFORM", "Check-in #" + checkIn.getCheckInId() + " completed for booking " + booking.getBookingNumber());
         return checkIn;
     }
 
@@ -350,18 +522,27 @@ public class DataStore {
 
         checkIn.setActualCheckOutTime(LocalDateTime.now());
         checkIn.setStatus(CheckInStatus.CHECKED_OUT);
-        try {
-            checkInDao.update(checkIn);
-        } catch (Exception ignored) {}
+        if (persistenceEnabled && checkIn.getCheckInId() != null) {
+            try {
+                checkInDao.update(checkIn);
+            } catch (Exception e) {
+                ActivityLogger.logError("CHECKOUT_PERFORM", "Failed to persist CheckOut record", e);
+            }
+        }
 
         Booking booking = findBookingById(checkIn.getBookingId());
         if (booking != null) {
             booking.setStatus(BookingStatus.COMPLETED);
-            try {
-                bookingDao.update(booking);
-            } catch (Exception ignored) {}
+            if (persistenceEnabled && booking.getBookingId() != null) {
+                try {
+                    bookingDao.update(booking);
+                } catch (Exception e) {
+                    ActivityLogger.logError("CHECKOUT_PERFORM", "Failed to update booking to COMPLETED", e);
+                }
+            }
         }
         syncRoomStatuses();
+        ActivityLogger.logInfo("CHECKOUT_PERFORM", "Check-out completed for CheckIn #" + checkInId);
         return true;
     }
 
@@ -394,6 +575,10 @@ public class DataStore {
         return findConflictingBooking(roomId, checkIn, checkOut, excludeBookingId) == null;
     }
 
+    // ==========================================
+    // FR-13: Seasonal Additional Services & Usages
+    // ==========================================
+
     public ObservableList<Service> getServices() {
         return services;
     }
@@ -411,25 +596,53 @@ public class DataStore {
     }
 
     public void addService(Service service) {
-        if (service != null) {
+        if (service == null) return;
+        if (persistenceEnabled) {
             try {
-                if (service.getServiceId() == null || service.getServiceId() == 0L) {
-                    serviceDao.save(service);
+                if (service.getServiceId() != null) {
+                    service.setServiceId(null);
                 }
-            } catch (Exception ignored) {}
-            this.services.add(service);
+                serviceDao.save(service);
+            } catch (Exception e) {
+                ActivityLogger.logError("SERVICE_CREATE", "Failed to persist service " + service.getName(), e);
+            }
+        } else if (service.getServiceId() == null) {
+            long maxId = services.stream().mapToLong(s -> s.getServiceId() != null ? s.getServiceId() : 0L).max().orElse(0L);
+            service.setServiceId(maxId + 1);
         }
+        this.services.add(service);
+        ActivityLogger.logInfo("SERVICE_CREATE", "Created service '" + service.getName() + "' (" + service.getSeason() + ")");
     }
 
     public void addServiceUsage(ServiceUsage usage) {
-        if (usage != null) {
+        if (usage == null) return;
+        if (persistenceEnabled) {
             try {
-                if (usage.getUsageId() == null || usage.getUsageId() == 0L) {
-                    usageDao.save(usage);
+                if (usage.getUsageId() != null) {
+                    usage.setUsageId(null);
                 }
-            } catch (Exception ignored) {}
-            this.serviceUsages.add(usage);
+                usageDao.save(usage);
+            } catch (Exception e) {
+                ActivityLogger.logError("SERVICE_USAGE_CREATE", "Failed to persist service usage", e);
+            }
         }
+        this.serviceUsages.add(usage);
+    }
+
+    public boolean deleteServiceUsage(ServiceUsage usage) {
+        if (usage == null) return false;
+        if (persistenceEnabled && usage.getUsageId() != null) {
+            try {
+                usageDao.delete(usage);
+            } catch (Exception e) {
+                ActivityLogger.logError("SERVICE_USAGE_DELETE", "Failed to delete service usage #" + usage.getUsageId(), e);
+            }
+        }
+        boolean removed = this.serviceUsages.remove(usage);
+        if (removed) {
+            ActivityLogger.logInfo("SERVICE_USAGE_DELETE", "Deleted service usage #" + usage.getUsageId());
+        }
+        return removed;
     }
 
     public ServiceUsage recordServiceUsage(Long serviceId, Long clientId, int quantity, boolean allowOutOfSeason) {
@@ -444,23 +657,35 @@ public class DataStore {
         }
 
         if (!allowOutOfSeason && !service.isAvailableNow()) {
+            ActivityLogger.logWarning("SERVICE_USAGE_BLOCKED", "Out-of-season usage blocked for service '" + service.getName() + "'");
             return null;
         }
 
-        long maxId = serviceUsages.stream()
-                .mapToLong(u -> u.getUsageId() != null ? u.getUsageId() : 0L)
-                .max()
-                .orElse(0L);
-        long newId = maxId + 1;
-
-        ServiceUsage usage = new ServiceUsage(newId, serviceId, clientId, quantity, service.getPrice());
-        try {
-            usageDao.save(usage);
-        } catch (Exception ignored) {}
+        ServiceUsage usage;
+        if (persistenceEnabled) {
+            usage = new ServiceUsage(null, serviceId, clientId, quantity, service.getPrice());
+            try {
+                usageDao.save(usage);
+            } catch (Exception e) {
+                ActivityLogger.logError("SERVICE_USAGE_CREATE", "Failed to persist service usage", e);
+            }
+        } else {
+            long maxId = serviceUsages.stream()
+                    .mapToLong(u -> u.getUsageId() != null ? u.getUsageId() : 0L)
+                    .max()
+                    .orElse(0L);
+            usage = new ServiceUsage(maxId + 1, serviceId, clientId, quantity, service.getPrice());
+        }
 
         serviceUsages.add(usage);
+        ActivityLogger.logInfo("SERVICE_USAGE_CREATE", "Recorded usage #" + usage.getUsageId()
+                + " (" + service.getName() + " x" + quantity + ") for client #" + clientId);
         return usage;
     }
+
+    // ==========================================
+    // FR-03..FR-06: Users, Hotels, Categories
+    // ==========================================
 
     public ObservableList<User> getUsers() {
         return users;
@@ -506,25 +731,60 @@ public class DataStore {
     }
 
     public void addUser(User user) {
-        if (user != null) {
-            try {
-                if (user.getUserId() == null || user.getUserId() == 0L) {
-                    userDao.save(user);
-                }
-            } catch (Exception ignored) {}
-            this.users.add(user);
+        if (user == null) return;
+        // NFR-01: Ensure password is stored using secure salted SHA-256 hash when persisted
+        if (user.getPasswordHash() != null && !user.getPasswordHash().contains(":")) {
+            user.setPasswordHash(PasswordUtil.hashPassword(user.getPasswordHash()));
         }
+        if (persistenceEnabled) {
+            try {
+                if (user.getUserId() != null) {
+                    user.setUserId(null);
+                }
+                userDao.save(user);
+            } catch (Exception e) {
+                ActivityLogger.logError("USER_CREATE", "Failed to persist user " + user.getUsername(), e);
+            }
+        } else if (user.getUserId() == null) {
+            long maxId = users.stream().mapToLong(u -> u.getUserId() != null ? u.getUserId() : 0L).max().orElse(0L);
+            user.setUserId(maxId + 1);
+        }
+        this.users.add(user);
+        ActivityLogger.logInfo("USER_CREATE", "Registered user '" + user.getUsername() + "' with role " + user.getRole());
+    }
+
+    public void updateUser(User user) {
+        if (user == null) return;
+        if (persistenceEnabled && user.getUserId() != null) {
+            try {
+                userDao.update(user);
+            } catch (Exception e) {
+                ActivityLogger.logError("USER_UPDATE", "Failed to update user " + user.getUsername(), e);
+            }
+        }
+        ActivityLogger.logInfo("USER_UPDATE", "Updated user '" + user.getUsername() + "' (active=" + user.isActive() + ", hotelId=" + user.getHotelId() + ")");
     }
 
     public void addHotel(Hotel hotel) {
-        if (hotel != null) {
+        if (hotel == null) return;
+        if (persistenceEnabled) {
             try {
-                if (hotel.getHotelId() == null || hotel.getHotelId() == 0L) {
-                    hotelDao.save(hotel);
+                if (hotel.getHotelId() != null) {
+                    hotel.setHotelId(null);
                 }
-            } catch (Exception ignored) {}
-            this.hotels.add(hotel);
+                hotelDao.save(hotel);
+            } catch (Exception e) {
+                ActivityLogger.logError("HOTEL_CREATE", "Failed to persist hotel " + hotel.getName(), e);
+            }
+        } else if (hotel.getHotelId() == null) {
+            long maxId = hotels.stream().mapToLong(h -> h.getHotelId() != null ? h.getHotelId() : 0L).max().orElse(0L);
+            hotel.setHotelId(maxId + 1);
         }
+        this.hotels.add(hotel);
+        if (hotel.getManagerId() != null) {
+            assignManagerToHotel(hotel.getHotelId(), hotel.getManagerId());
+        }
+        ActivityLogger.logInfo("HOTEL_CREATE", "Registered hotel #" + hotel.getHotelId() + " '" + hotel.getName() + "'");
     }
 
     public boolean assignManagerToHotel(Long hotelId, Long managerId) {
@@ -532,19 +792,28 @@ public class DataStore {
         if (hotel == null) return false;
         hotel.setManagerId(managerId);
 
-        try {
-            hotelDao.update(hotel);
-        } catch (Exception ignored) {}
+        if (persistenceEnabled && hotel.getHotelId() != null) {
+            try {
+                hotelDao.update(hotel);
+            } catch (Exception e) {
+                ActivityLogger.logError("MANAGER_ASSIGN", "Failed to update hotel manager assignment", e);
+            }
+        }
 
         if (managerId != null) {
             User manager = findUserById(managerId);
             if (manager != null) {
                 manager.setHotelId(hotelId);
-                try {
-                    userDao.update(manager);
-                } catch (Exception ignored) {}
+                if (persistenceEnabled && manager.getUserId() != null) {
+                    try {
+                        userDao.update(manager);
+                    } catch (Exception e) {
+                        ActivityLogger.logError("MANAGER_ASSIGN", "Failed to update manager hotelId", e);
+                    }
+                }
             }
         }
+        ActivityLogger.logInfo("MANAGER_ASSIGN", "Assigned manager #" + managerId + " to hotel #" + hotelId);
         return true;
     }
 
@@ -553,20 +822,26 @@ public class DataStore {
         if (cat == null || newPrice < 0) return false;
 
         cat.updatePrice(newPrice);
-        try {
-            categoryDao.update(cat);
-        } catch (Exception ignored) {}
+        if (persistenceEnabled) {
+            try {
+                categoryDao.update(cat);
+            } catch (Exception e) {
+                ActivityLogger.logError("PRICE_UPDATE", "Failed to update category price", e);
+            }
+        }
 
         for (Room r : rooms) {
             if (r.getRoomCategory() != null && r.getRoomCategory().getRoomCategoryId() == categoryId) {
                 r.getRoomCategory().updatePrice(newPrice);
-                try {
-                    roomDao.update(r);
-                } catch (Exception ignored) {}
             }
         }
+        ActivityLogger.logInfo("PRICE_UPDATE", "Updated room category '" + cat.getName() + "' base price to " + newPrice);
         return true;
     }
+
+    // ==========================================
+    // FR-14, FR-19, FR-22: Ratings & Notifications
+    // ==========================================
 
     public ObservableList<ClientRating> getClientRatings() {
         return clientRatings;
@@ -582,23 +857,39 @@ public class DataStore {
 
     public ClientRating addClientRating(Long clientId, Long hotelId, int score, String comment) {
         if (clientId == null || score < 1 || score > 5) return null;
-        long maxId = clientRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
-        ClientRating cr = new ClientRating(maxId + 1, clientId, hotelId != null ? hotelId : 1L, score, comment);
-        try {
-            clientRatingDao.save(cr);
-        } catch (Exception ignored) {}
+        ClientRating cr;
+        if (persistenceEnabled) {
+            cr = new ClientRating(null, clientId, hotelId != null ? hotelId : 1L, score, comment);
+            try {
+                clientRatingDao.save(cr);
+            } catch (Exception e) {
+                ActivityLogger.logError("CLIENT_RATING", "Failed to persist client rating", e);
+            }
+        } else {
+            long maxId = clientRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
+            cr = new ClientRating(maxId + 1, clientId, hotelId != null ? hotelId : 1L, score, comment);
+        }
         clientRatings.add(cr);
+        ActivityLogger.logInfo("CLIENT_RATING", "Rated client #" + clientId + " with " + score + "/5");
         return cr;
     }
 
     public RoomRating addRoomRating(Long roomId, int score, String comment) {
         if (roomId == null || score < 1 || score > 5) return null;
-        long maxId = roomRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
-        RoomRating rr = new RoomRating(maxId + 1, roomId, score, comment);
-        try {
-            roomRatingDao.save(rr);
-        } catch (Exception ignored) {}
+        RoomRating rr;
+        if (persistenceEnabled) {
+            rr = new RoomRating(null, roomId, score, comment);
+            try {
+                roomRatingDao.save(rr);
+            } catch (Exception e) {
+                ActivityLogger.logError("ROOM_RATING", "Failed to persist room rating", e);
+            }
+        } else {
+            long maxId = roomRatings.stream().mapToLong(r -> r.getRatingId() != null ? r.getRatingId() : 0L).max().orElse(0L);
+            rr = new RoomRating(maxId + 1, roomId, score, comment);
+        }
         roomRatings.add(rr);
+        ActivityLogger.logInfo("ROOM_RATING", "Rated room #" + roomId + " with " + score + "/5");
         return rr;
     }
 
@@ -631,7 +922,6 @@ public class DataStore {
     }
 
     public void refreshExpiringNotifications() {
-        LocalDate today = LocalDate.now();
         List<Booking> expiring = getExpiringBookings(2);
 
         for (Booking b : expiring) {
@@ -641,12 +931,31 @@ public class DataStore {
                 Client c = findClientById(b.getClientId());
                 String guestName = c != null ? c.getFullName() : "Client #" + b.getClientId();
                 String msg = "Checkout Approaching: " + tag + " (" + guestName + ", Room #" + b.getRoomId() + ") ends on " + b.getEndDate();
-                long maxId = notifications.stream().mapToLong(n -> n.getNotificationId() != null ? n.getNotificationId() : 0L).max().orElse(0L);
-                Notification notif = new Notification(maxId + 1, 4L, msg, NotificationType.EXPIRING_RESERVATION);
-                try {
-                    notificationDao.save(notif);
-                } catch (Exception ignored) {}
+                Notification notif;
+                if (persistenceEnabled) {
+                    notif = new Notification(null, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                    try {
+                        notificationDao.save(notif);
+                    } catch (Exception e) {
+                        ActivityLogger.logError("NOTIFICATION_CREATE", "Failed to persist notification", e);
+                    }
+                } else {
+                    long maxId = notifications.stream().mapToLong(n -> n.getNotificationId() != null ? n.getNotificationId() : 0L).max().orElse(0L);
+                    notif = new Notification(maxId + 1, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                }
                 notifications.add(notif);
+            }
+        }
+    }
+
+    public void markNotificationAsRead(Notification notification) {
+        if (notification == null) return;
+        notification.markAsRead();
+        if (persistenceEnabled && notification.getNotificationId() != null) {
+            try {
+                notificationDao.update(notification);
+            } catch (Exception e) {
+                ActivityLogger.logError("NOTIFICATION_READ", "Failed to update notification #" + notification.getNotificationId(), e);
             }
         }
     }

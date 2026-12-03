@@ -314,15 +314,14 @@ public class ServicesController {
                     return null;
                 }
 
-                long maxId = masterServices.stream().mapToLong(s -> s.getServiceId() != null ? s.getServiceId() : 0L).max().orElse(0L);
-                return new Service(maxId + 1, 1L, name, desc, price, seasonCombo.getValue());
+                return new Service(null, 1L, name, desc, price, seasonCombo.getValue());
             }
             return null;
         });
 
         Optional<Service> result = dialog.showAndWait();
         result.ifPresent(service -> {
-            masterServices.add(service);
+            DataStore.getInstance().addService(service);
             applyFilters();
             showAlert(Alert.AlertType.INFORMATION, "Success", "Service '" + service.getName() + "' created successfully!");
         });
@@ -410,15 +409,13 @@ public class ServicesController {
                     }
                 }
 
-                long maxId = masterUsages.stream().mapToLong(u -> u.getUsageId() != null ? u.getUsageId() : 0L).max().orElse(0L);
-                return new ServiceUsage(maxId + 1, service.getServiceId(), client.getClientId(), qty, service.getPrice());
+                return DataStore.getInstance().recordServiceUsage(service.getServiceId(), client.getClientId(), qty, true);
             }
             return null;
         });
 
         Optional<ServiceUsage> result = dialog.showAndWait();
         result.ifPresent(usage -> {
-            masterUsages.add(usage);
             applyFilters();
             showAlert(Alert.AlertType.INFORMATION, "Usage Recorded",
                     "Service usage #" + usage.getUsageId() + " successfully recorded and billed (" + usage.getFormattedTotalPrice() + ")!");
@@ -439,7 +436,7 @@ public class ServicesController {
         confirm.setContentText("Are you sure you want to cancel and remove this recorded charge (" + selected.getFormattedTotalPrice() + ")?");
 
         if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
-            masterUsages.remove(selected);
+            DataStore.getInstance().deleteServiceUsage(selected);
             applyFilters();
             showAlert(Alert.AlertType.INFORMATION, "Deleted", "Usage record removed.");
         }

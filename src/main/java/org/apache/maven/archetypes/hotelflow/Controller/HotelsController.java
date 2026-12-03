@@ -182,19 +182,12 @@ public class HotelsController {
                     return null;
                 }
 
-                long maxId = masterHotels.stream().mapToLong(h -> h.getHotelId() != null ? h.getHotelId() : 0L).max().orElse(0L);
-                long newHotelId = maxId + 1;
-
                 User current = UserSession.getInstance().getCurrentUser();
                 Long ownerId = (current != null && current.getRole() == Role.OWNER) ? current.getUserId() : 2L;
 
                 Long managerId = managerCombo.getValue() != null ? managerCombo.getValue().getUserId() : null;
 
-                Hotel hotel = new Hotel(newHotelId, ownerId, managerId, name, address, phone, email);
-                if (managerId != null) {
-                    managerCombo.getValue().setHotelId(newHotelId);
-                }
-                return hotel;
+                return new Hotel(null, ownerId, managerId, name, address, phone, email);
             }
             return null;
         });

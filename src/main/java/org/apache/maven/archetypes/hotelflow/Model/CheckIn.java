@@ -4,7 +4,8 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 /**
- * FR-15: Check-in records entity mapped to 'check_ins' table.
+ * FR-15 & FR-18: Check-in records entity mapped to 'check_ins' table.
+ * Stores arrival/departure timestamps, status, and registration form content.
  */
 @Entity
 @Table(name = "check_ins")
@@ -28,16 +29,29 @@ public class CheckIn {
     @Column(name = "status", nullable = false, length = 50)
     private CheckInStatus status;
 
+    @Column(name = "form_content", length = 500)
+    private String formContent;
+
     public CheckIn() {
         this.status = CheckInStatus.CHECKED_IN;
+        this.formContent = "ID Verified | Guest Registration Form Signed | Keycard Issued";
     }
 
     public CheckIn(Long checkInId, Long bookingId, LocalDateTime actualCheckInTime, LocalDateTime actualCheckOutTime, CheckInStatus status) {
+        this(checkInId, bookingId, actualCheckInTime, actualCheckOutTime, status,
+                "ID Verified | Guest Registration Form Signed | Keycard Issued");
+    }
+
+    public CheckIn(Long checkInId, Long bookingId, LocalDateTime actualCheckInTime, LocalDateTime actualCheckOutTime,
+                   CheckInStatus status, String formContent) {
         this.checkInId = checkInId;
         this.bookingId = bookingId;
         this.actualCheckInTime = actualCheckInTime;
         this.actualCheckOutTime = actualCheckOutTime;
         this.status = status;
+        this.formContent = (formContent != null && !formContent.isBlank())
+                ? formContent
+                : "ID Verified | Guest Registration Form Signed | Keycard Issued";
     }
 
     public void registerCheckIn() {
@@ -88,5 +102,13 @@ public class CheckIn {
 
     public void setStatus(CheckInStatus status) {
         this.status = status;
+    }
+
+    public String getFormContent() {
+        return formContent;
+    }
+
+    public void setFormContent(String formContent) {
+        this.formContent = formContent;
     }
 }

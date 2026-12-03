@@ -12,6 +12,8 @@ import javafx.stage.Stage;
 import org.apache.maven.archetypes.hotelflow.HelloApplication;
 import org.apache.maven.archetypes.hotelflow.Model.Role;
 import org.apache.maven.archetypes.hotelflow.Model.User;
+import org.apache.maven.archetypes.hotelflow.Util.ActivityLogger;
+import org.apache.maven.archetypes.hotelflow.Util.DataStore;
 import org.apache.maven.archetypes.hotelflow.Util.UserSession;
 
 import java.io.IOException;
@@ -68,13 +70,14 @@ public class HelloController {
         }
 
         // DataStore üzerinden kullanıcı doğrulama (veya mock fallback)
-        User user = org.apache.maven.archetypes.hotelflow.Util.DataStore.getInstance().findUserByUsername(username);
+        User user = DataStore.getInstance().findUserByUsername(username);
         if (user == null) {
             user = mockUsers.get(username.toLowerCase());
         }
 
         if (user != null && user.authenticate(password)) {
-            UserSession.getInstance().login(user);//login time
+            UserSession.getInstance().login(user);
+            ActivityLogger.logInfo("AUTH_LOGIN", "Successful login for user '" + user.getUsername() + "' (" + user.getRole() + ")");
             statusLabel.setStyle("-fx-text-fill: #16a34a;");
             statusLabel.setText("Login successful! Redirecting...");
 
@@ -87,10 +90,11 @@ public class HelloController {
                 stage.setScene(scene);
                 stage.show();
             } catch (IOException e) {
-                e.printStackTrace();
+                ActivityLogger.logError("UI_LOAD", "Could not load dashboard view", e);
                 showError("Could not load dashboard view.");
             }
         } else {
+            ActivityLogger.logWarning("AUTH_FAILED", "Failed login attempt for username '" + username + "'");
             showError("Invalid username or password.");
         }
     }

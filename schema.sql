@@ -75,13 +75,14 @@ CREATE TABLE IF NOT EXISTS bookings (
     CONSTRAINT chk_dates CHECK (end_date > start_date)
 );
 
--- 7. CHECK-INS TABLE (FR-15)
+-- 7. CHECK-INS TABLE (FR-15, FR-18)
 CREATE TABLE IF NOT EXISTS check_ins (
     check_in_id BIGSERIAL PRIMARY KEY,
     booking_id BIGINT NOT NULL REFERENCES bookings(booking_id) ON DELETE CASCADE,
     actual_check_in_time TIMESTAMP,
     actual_check_out_time TIMESTAMP,
-    status VARCHAR(50) NOT NULL DEFAULT 'CHECKED_IN'
+    status VARCHAR(50) NOT NULL DEFAULT 'CHECKED_IN',
+    form_content VARCHAR(500)
 );
 
 -- 8. SEASONAL ADDITIONAL SERVICES TABLE (FR-13)

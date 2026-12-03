@@ -226,13 +226,7 @@ public class ClientsController {
                             : null);
                     return existingClient;
                 } else {
-                    long maxId = masterClients.stream()
-                            .mapToLong(c -> c.getClientId() != null ? c.getClientId() : 0L)
-                            .max()
-                            .orElse(100L);
-                    long newId = Math.max(100L, maxId) + 1;
-
-                    Client newClient = new Client(newId, name, email, phone, address);
+                    Client newClient = new Client(null, name, email, phone, address);
                     if (chkRisky.isSelected()) {
                         String reason = riskReasonField.getText() != null && !riskReasonField.getText().trim().isEmpty()
                                 ? riskReasonField.getText().trim()
@@ -248,10 +242,11 @@ public class ClientsController {
         Optional<Client> result = dialog.showAndWait();
         result.ifPresent(client -> {
             if (!isEdit) {
-                masterClients.add(client);
+                DataStore.getInstance().addClient(client);
                 showAlert(Alert.AlertType.INFORMATION, "Registration Complete",
                         "Client #" + client.getClientId() + " (" + client.getFullName() + ") registered successfully!");
             } else {
+                DataStore.getInstance().updateClient(client);
                 showAlert(Alert.AlertType.INFORMATION, "Client Updated",
                         "Client #" + client.getClientId() + " (" + client.getFullName() + ") has been updated successfully!");
             }
@@ -272,6 +267,7 @@ public class ClientsController {
         if (selected.isRisky()) {
             selected.setRisky(false);
             selected.setRiskReason(null);
+            DataStore.getInstance().updateClient(selected);
             showAlert(Alert.AlertType.INFORMATION, "Status Cleared", selected.getFullName() + " is now marked as clean.");
         } else {
             TextInputDialog reasonDialog = new TextInputDialog("Late cancellation fee unpaid / noise complaint");
@@ -281,9 +277,11 @@ public class ClientsController {
             reasonDialog.showAndWait().ifPresentOrElse(reason -> {
                 String r = reason.trim().isEmpty() ? "Marked by front desk" : reason.trim();
                 selected.markAsRisky(r);
+                DataStore.getInstance().updateClient(selected);
                 showAlert(Alert.AlertType.WARNING, "Blacklisted", selected.getFullName() + " has been flagged as RISKY.");
             }, () -> {
                 selected.markAsRisky("Marked by front desk due to policy infraction");
+                DataStore.getInstance().updateClient(selected);
                 showAlert(Alert.AlertType.WARNING, "Blacklisted", selected.getFullName() + " has been flagged as RISKY.");
             });
         }

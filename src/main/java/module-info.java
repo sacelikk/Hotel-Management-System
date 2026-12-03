@@ -3,6 +3,7 @@ module org.apache.maven.archetypes.hotelflow {
     requires javafx.fxml;
     requires java.sql;
     requires java.naming;
+    requires org.apache.logging.log4j;
     requires org.hibernate.orm.core;
     requires jakarta.persistence;
 

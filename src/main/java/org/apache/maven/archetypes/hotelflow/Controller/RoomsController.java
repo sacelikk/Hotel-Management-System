@@ -221,9 +221,11 @@ public class RoomsController {
 
         if (selected.getRoomStatus() == RoomStatus.AVAILABLE) {
             selected.updateStatus(RoomStatus.MAINTENANCE);
+            DataStore.getInstance().updateRoom(selected);
             showAlert(Alert.AlertType.INFORMATION, "Status Changed", "Room #" + selected.getRoomNumber() + " is now marked UNDER MAINTENANCE.");
         } else {
             selected.updateStatus(RoomStatus.AVAILABLE);
+            DataStore.getInstance().updateRoom(selected);
             showAlert(Alert.AlertType.INFORMATION, "Status Changed", "Room #" + selected.getRoomNumber() + " is now marked AVAILABLE (Clean/Ready).");
         }
 
@@ -270,24 +272,25 @@ public class RoomsController {
                 try {
                     String num = roomNumField.getText().trim();
                     int floor = Integer.parseInt(floorField.getText().trim());
-                    long id = Long.parseLong(num);
+                    Integer.parseInt(num);
 
-                    // Duplicate ID check
-                    if (DataStore.getInstance().findRoomById(id) != null) {
+                    // Duplicate Room Number check
+                    if (DataStore.getInstance().findRoomByNumber(num) != null) {
                         showAlert(Alert.AlertType.ERROR, "Duplicate", "Room #" + num + " already exists!");
                         return null;
                     }
 
-                    RoomCategory cat;
-                    if (catCombo.getValue().startsWith("Deluxe")) {
-                        cat = new RoomCategory(2, 1, "Deluxe", "Spacious room with balcony", 130.0, 3);
-                    } else if (catCombo.getValue().startsWith("Suite")) {
-                        cat = new RoomCategory(3, 1, "Suite", "Luxury suite with panoramic view", 220.0, 4);
-                    } else {
-                        cat = new RoomCategory(1, 1, "Standard", "Comfortable standard room", 85.0, 2);
+                    String selectedCatName = catCombo.getValue().startsWith("Deluxe") ? "Deluxe"
+                            : (catCombo.getValue().startsWith("Suite") ? "Suite" : "Standard");
+                    RoomCategory cat = DataStore.getInstance().getRoomCategories().stream()
+                            .filter(rc -> rc.getName() != null && rc.getName().equalsIgnoreCase(selectedCatName))
+                            .findFirst()
+                            .orElse(null);
+                    if (cat == null && !DataStore.getInstance().getRoomCategories().isEmpty()) {
+                        cat = DataStore.getInstance().getRoomCategories().get(0);
                     }
 
-                    return new Room(id, 1L, cat, num, floor, RoomStatus.AVAILABLE);
+                    return new Room(null, 1L, cat, num, floor, RoomStatus.AVAILABLE);
                 } catch (Exception ex) {
                     showAlert(Alert.AlertType.ERROR, "Invalid Input", "Please enter valid numeric room number and floor.");
                     return null;
@@ -298,7 +301,7 @@ public class RoomsController {
 
         Optional<Room> result = dialog.showAndWait();
         result.ifPresent(newRoom -> {
-            masterRooms.add(newRoom);
+            DataStore.getInstance().addRoom(newRoom);
             applyFilters();
             showAlert(Alert.AlertType.INFORMATION, "Room Added", "Room #" + newRoom.getRoomNumber() + " registered successfully!");
         });

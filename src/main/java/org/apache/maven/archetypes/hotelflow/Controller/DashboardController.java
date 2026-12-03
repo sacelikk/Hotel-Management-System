@@ -75,7 +75,7 @@ public class DashboardController {
         }
 
         if (btnAssignManagers != null) {
-            btnAssignManagers.setOnAction(e -> loadView("hotels-view.fxml"));
+            btnAssignManagers.setOnAction(e -> loadUsersView(Role.MANAGER));
         }
 
         if (btnRooms != null) {
@@ -240,7 +240,7 @@ public class DashboardController {
                 Button markRead = new Button(n.isRead() ? "Read" : "Mark Read");
                 markRead.setStyle("-fx-background-color: #f1f5f9; -fx-font-size: 11px; -fx-cursor: hand;");
                 markRead.setOnAction(e -> {
-                    n.markAsRead();
+                    DataStore.getInstance().markNotificationAsRead(n);
                     updateNotificationBadge();
                     item.setStyle("-fx-background-color: #f8fafc; -fx-padding: 10 14; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8;");
                     msg.setStyle("-fx-font-weight: bold; -fx-text-fill: #475569;");

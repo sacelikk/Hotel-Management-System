@@ -140,7 +140,10 @@ public class NewReservationDialogController {
         BookingType bType = bookingTypeCombo.getValue();
         CancellationType cType = cancellationTypeCombo.getValue();
 
-        this.createdBooking = new Booking(null, null, clientId, roomId, 4L, bType, cType, checkIn, checkOut);
+        org.apache.maven.archetypes.hotelflow.Model.User currentUser = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        Long receptionistId = (currentUser != null && currentUser.getUserId() != null) ? currentUser.getUserId() : 4L;
+
+        this.createdBooking = new Booking(null, null, clientId, roomId, receptionistId, bType, cType, checkIn, checkOut);
         this.saved = true;
 
         closeWindow();

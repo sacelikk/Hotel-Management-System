@@ -19,7 +19,8 @@ public class TestRunner {
                 SeasonalServiceTest.class,
                 StaffAndHotelManagementTest.class,
                 RatingsAndNotificationsTest.class,
-                DatabasePersistenceTest.class
+                DatabasePersistenceTest.class,
+                ReportsAccessAndLoggingTest.class
         };
 
         int totalTests = 0;

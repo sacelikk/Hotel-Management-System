@@ -12,8 +12,9 @@ import java.sql.DriverManager;
 
 /**
  * FR-24: Hibernate SessionFactory & Database Connection Manager.
- * Configured primarily for PostgreSQL. Includes automatic fallback to embedded
- * database if PostgreSQL service is offline, ensuring 100% testability and reliability.
+ * Configured primarily for PostgreSQL. When PostgreSQL is offline, falls back to
+ * a persistent disk-backed H2 database (in PostgreSQL compatibility mode) so data
+ * persists across application restarts even without a local PostgreSQL service.
  */
 public class HibernateUtil {
 
@@ -43,8 +44,10 @@ public class HibernateUtil {
             pgPassword = System.getProperty("hotelflow.db.password", "postgres");
         }
 
-        // 1. PostgreSQL sunucusuna eriÅŸim testi yap
-        boolean canConnectToPg = testDirectConnection("org.postgresql.Driver", pgUrl, pgUser, pgPassword);
+        boolean forceMemory = "true".equalsIgnoreCase(System.getProperty("hotelflow.db.memory", "false"));
+
+        // 1. Attempt PostgreSQL connection first (unless forceMemory is set for isolated tests)
+        boolean canConnectToPg = !forceMemory && testDirectConnection("org.postgresql.Driver", pgUrl, pgUser, pgPassword);
 
         if (canConnectToPg) {
             try {
@@ -62,18 +65,22 @@ public class HibernateUtil {
                 sessionFactory = configuration.buildSessionFactory(serviceRegistry);
                 postgreSqlActive = true;
                 databaseMode = "PostgreSQL (" + pgUrl + ")";
-                System.out.println("[Database] Connected successfully to PostgreSQL at " + pgUrl);
+                ActivityLogger.logInfo("DB_INIT", "Connected successfully to PostgreSQL at " + pgUrl);
                 return;
             } catch (Exception e) {
-                System.err.println("[Database] Failed to initialize PostgreSQL session factory: " + e.getMessage());
+                ActivityLogger.logError("DB_INIT", "Failed to initialize PostgreSQL session factory", e);
             }
         }
 
-        // 2. PostgreSQL aktif deÄŸilse gÃ¼venli gÃ¶mÃ¼lÃ¼ (H2 PostgreSQL modu) ile Ã§alÄ±ÅŸtÄ±r
+        // 2. Fallback: Persistent local H2 file DB (PostgreSQL compatible) or in-memory H2 when requested
         try {
+            String fallbackUrl = forceMemory
+                    ? "jdbc:h2:mem:hotelflow;DB_CLOSE_DELAY=-1;MODE=PostgreSQL"
+                    : "jdbc:h2:file:./data/hotelflow;MODE=PostgreSQL;AUTO_SERVER=TRUE";
+
             Configuration fallbackConfig = new Configuration();
             fallbackConfig.setProperty("hibernate.connection.driver_class", "org.h2.Driver");
-            fallbackConfig.setProperty("hibernate.connection.url", "jdbc:h2:mem:hotelflow;DB_CLOSE_DELAY=-1;MODE=PostgreSQL");
+            fallbackConfig.setProperty("hibernate.connection.url", fallbackUrl);
             fallbackConfig.setProperty("hibernate.connection.username", "sa");
             fallbackConfig.setProperty("hibernate.connection.password", "");
             fallbackConfig.setProperty("hibernate.dialect", "org.hibernate.dialect.H2Dialect");
@@ -87,11 +94,12 @@ public class HibernateUtil {
 
             sessionFactory = fallbackConfig.buildSessionFactory(serviceRegistry);
             postgreSqlActive = false;
-            databaseMode = "Embedded In-Memory H2 (PostgreSQL Compatible)";
-            System.out.println("[Database] PostgreSQL server not running at " + pgUrl + ". Running in " + databaseMode);
+            databaseMode = forceMemory
+                    ? "Embedded In-Memory H2 (PostgreSQL Compatible)"
+                    : "Embedded Persistent File H2 (./data/hotelflow, PostgreSQL Compatible)";
+            ActivityLogger.logInfo("DB_INIT", "PostgreSQL server unavailable at " + pgUrl + ". Using " + databaseMode);
         } catch (Exception e) {
-            System.err.println("[Database] Critical: Could not start fallback database: " + e.getMessage());
-            e.printStackTrace();
+            ActivityLogger.logError("DB_INIT", "Critical: Could not start fallback database", e);
         }
     }
 
@@ -145,6 +153,7 @@ public class HibernateUtil {
         if (sessionFactory != null && !sessionFactory.isClosed()) {
             sessionFactory.close();
             sessionFactory = null;
+            ActivityLogger.logInfo("DB_SHUTDOWN", "Hibernate SessionFactory closed cleanly.");
         }
     }
 }

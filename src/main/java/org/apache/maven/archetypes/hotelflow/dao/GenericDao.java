@@ -1,5 +1,6 @@
 package org.apache.maven.archetypes.hotelflow.dao;
 
+import org.apache.maven.archetypes.hotelflow.Util.ActivityLogger;
 import org.apache.maven.archetypes.hotelflow.Util.HibernateUtil;
 import org.hibernate.Session;
 import org.hibernate.Transaction;
@@ -31,7 +32,7 @@ public class GenericDao<T, ID extends Serializable> {
             if (tx != null && tx.isActive()) {
                 tx.rollback();
             }
-            System.err.println("[DAO Error] Failed to persist " + entityClass.getSimpleName() + ": " + e.getMessage());
+            ActivityLogger.logError("DAO_SAVE", "Failed to persist " + entityClass.getSimpleName(), e);
             throw new RuntimeException("Database persist error for " + entityClass.getSimpleName(), e);
         }
     }
@@ -47,7 +48,7 @@ public class GenericDao<T, ID extends Serializable> {
             if (tx != null && tx.isActive()) {
                 tx.rollback();
             }
-            System.err.println("[DAO Error] Failed to update " + entityClass.getSimpleName() + ": " + e.getMessage());
+            ActivityLogger.logError("DAO_UPDATE", "Failed to update " + entityClass.getSimpleName(), e);
             throw new RuntimeException("Database update error for " + entityClass.getSimpleName(), e);
         }
     }
@@ -62,7 +63,7 @@ public class GenericDao<T, ID extends Serializable> {
             if (tx != null && tx.isActive()) {
                 tx.rollback();
             }
-            System.err.println("[DAO Error] Failed to delete " + entityClass.getSimpleName() + ": " + e.getMessage());
+            ActivityLogger.logError("DAO_DELETE", "Failed to delete " + entityClass.getSimpleName(), e);
             throw new RuntimeException("Database delete error for " + entityClass.getSimpleName(), e);
         }
     }

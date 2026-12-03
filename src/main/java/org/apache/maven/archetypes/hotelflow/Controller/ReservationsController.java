@@ -157,19 +157,7 @@ public class ReservationsController {
             return;
         }
 
-        selected.cancel(CancellationType.FREE);
-
-        // Varsa ilgili aktif check-in kaydını çıkış yapılmış olarak sonlandır
-        DataStore.getInstance().getCheckIns().stream()
-                .filter(c -> c.getBookingId() != null && c.getBookingId().equals(selected.getBookingId())
-                        && c.getStatus() == CheckInStatus.CHECKED_IN)
-                .findFirst()
-                .ifPresent(c -> {
-                    c.setStatus(CheckInStatus.CHECKED_OUT);
-                    c.setActualCheckOutTime(LocalDateTime.now());
-                });
-
-        DataStore.getInstance().syncRoomStatuses();
+        DataStore.getInstance().cancelBooking(selected, CancellationType.FREE);
         bookingsTable.refresh();
         showAlert(Alert.AlertType.INFORMATION, "Cancelled", "Booking " + selected.getBookingNumber() + " has been cancelled.");
     }
@@ -226,20 +214,15 @@ public class ReservationsController {
 
             if (controller.isSaved()) {
                 Booking newBooking = controller.getCreatedBooking();
-                long newId = masterBookingList.size() + 1;
-                String bookingNumber = String.format("BK-2026-%03d", newId);
-
-                newBooking.setBookingId(newId);
-                newBooking.setBookingNumber(bookingNumber);
+                newBooking.setBookingId(null);
                 newBooking.setStatus(BookingStatus.CONFIRMED);
 
-                masterBookingList.add(newBooking);
-                DataStore.getInstance().syncRoomStatuses();
+                DataStore.getInstance().addBooking(newBooking);
                 filteredBookingList.setPredicate(p -> true);
                 bookingsTable.refresh();
                 updateStatusLabel();
 
-                showAlert(Alert.AlertType.INFORMATION, "Success", "Reservation " + bookingNumber + " created successfully!");
+                showAlert(Alert.AlertType.INFORMATION, "Success", "Reservation " + newBooking.getBookingNumber() + " created successfully!");
             }
         } catch (java.io.IOException e) {
             e.printStackTrace();

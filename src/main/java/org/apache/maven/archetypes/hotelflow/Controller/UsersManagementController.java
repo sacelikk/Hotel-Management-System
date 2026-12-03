@@ -247,10 +247,10 @@ public class UsersManagementController {
                     return null;
                 }
 
-                long maxId = masterUsers.stream().mapToLong(u -> u.getUserId() != null ? u.getUserId() : 0L).max().orElse(0L);
                 Long hId = hotelCombo.getValue() != null ? hotelCombo.getValue().getHotelId() : null;
+                String hashedPwd = org.apache.maven.archetypes.hotelflow.Util.PasswordUtil.hashPassword(pwd);
 
-                return new User(maxId + 1, uName, pwd, fName, email, roleCombo.getValue(), hId);
+                return new User(null, uName, hashedPwd, fName, email, roleCombo.getValue(), hId);
             }
             return null;
         });
@@ -261,7 +261,7 @@ public class UsersManagementController {
             applyFilters();
             showAlert(Alert.AlertType.INFORMATION, "Account Created",
                     "User '" + newUser.getUsername() + "' (" + newUser.getRole() + ") registered successfully!\n" +
-                    "They can now log in using password '" + newUser.getPasswordHash() + "'.");
+                    "Credentials have been securely hashed and stored.");
         });
     }
 
@@ -274,6 +274,7 @@ public class UsersManagementController {
         }
 
         selected.setActive(!selected.isActive());
+        DataStore.getInstance().updateUser(selected);
         usersTable.refresh();
         updateKpisAndStatus();
         showAlert(Alert.AlertType.INFORMATION, "Status Changed",

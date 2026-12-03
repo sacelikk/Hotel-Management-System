@@ -128,7 +128,13 @@ public class CheckInController {
                 return;
             }
 
-            CheckIn arrival = DataStore.getInstance().performCheckIn(bookingId);
+            TextInputDialog formDialog = new TextInputDialog("ID/Passport Verified | Registration Form Signed | Keycard Issued");
+            formDialog.setTitle("Check-In Registration Form (FR-15 / FR-18)");
+            formDialog.setHeaderText("Guest Arrival Form Content for Booking " + matchedBooking.getBookingNumber());
+            formDialog.setContentText("Form Content / Notes:");
+            String formNotes = formDialog.showAndWait().orElse("ID Verified | Guest Registration Form Signed");
+
+            CheckIn arrival = DataStore.getInstance().performCheckIn(bookingId, formNotes);
             if (arrival == null) {
                 showAlert(Alert.AlertType.WARNING, "Already Active",
                         "Booking #" + bookingId + " is already active in the hotel.");
