@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS rooms (
 -- 5. CLIENTS TABLE (FR-07, FR-12)
 CREATE TABLE IF NOT EXISTS clients (
     client_id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT REFERENCES hotels(hotel_id) ON DELETE CASCADE,
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(150),
     phone VARCHAR(50),

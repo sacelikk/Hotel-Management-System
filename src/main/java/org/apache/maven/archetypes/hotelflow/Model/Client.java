@@ -32,6 +32,9 @@ public class Client {
     @Column(name = "risk_reason", length = 255)
     private String riskReason;
 
+    @Column(name = "hotel_id")
+    private Long hotelId;
+
     public Client() {
         this.isRisky = false;
     }
@@ -109,6 +112,14 @@ public class Client {
 
     public void setRiskReason(String riskReason) {
         this.riskReason = riskReason;
+    }
+
+    public Long getHotelId() {
+        return hotelId;
+    }
+
+    public void setHotelId(Long hotelId) {
+        this.hotelId = hotelId;
     }
 
     @Override

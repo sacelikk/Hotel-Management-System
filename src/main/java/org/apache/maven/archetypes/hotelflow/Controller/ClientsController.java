@@ -74,8 +74,23 @@ public class ClientsController {
         });
     }
 
+    private boolean isClientAccessibleToCurrentUser(Client client) {
+        if (client == null) return false;
+        org.apache.maven.archetypes.hotelflow.Model.User current =
+                org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        if (current == null || current.getRole() == org.apache.maven.archetypes.hotelflow.Model.Role.ADMINISTRATOR) {
+            return true;
+        }
+        if (current.getRole() == org.apache.maven.archetypes.hotelflow.Model.Role.OWNER) {
+            if (client.getHotelId() == null) return false;
+            org.apache.maven.archetypes.hotelflow.Model.Hotel h = DataStore.getInstance().findHotelById(client.getHotelId());
+            return h != null && h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId());
+        }
+        return current.getHotelId() != null && current.getHotelId().equals(client.getHotelId());
+    }
+
     private void loadClientsData() {
-        filteredClients = new FilteredList<>(masterClients, p -> true);
+        filteredClients = new FilteredList<>(masterClients, this::isClientAccessibleToCurrentUser);
         clientsTable.setItems(filteredClients);
         updateStatus();
     }
@@ -90,6 +105,8 @@ public class ClientsController {
         boolean onlyRisky = chkOnlyRisky.isSelected();
 
         filteredClients.setPredicate(client -> {
+            if (!isClientAccessibleToCurrentUser(client)) return false;
+
             boolean matchesSearch = q.isEmpty()
                     || (client.getFullName() != null && client.getFullName().toLowerCase().contains(q))
                     || (client.getEmail() != null && client.getEmail().toLowerCase().contains(q))
@@ -227,6 +244,20 @@ public class ClientsController {
                     return existingClient;
                 } else {
                     Client newClient = new Client(null, name, email, phone, address);
+                    org.apache.maven.archetypes.hotelflow.Model.User current =
+                            org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+                    if (current != null && current.getHotelId() != null) {
+                        newClient.setHotelId(current.getHotelId());
+                    } else if (current != null && current.getRole() == org.apache.maven.archetypes.hotelflow.Model.Role.OWNER) {
+                        Long firstOwnedHotelId = DataStore.getInstance().getHotels().stream()
+                                .filter(h -> h.getOwnerId() != null && h.getOwnerId().equals(current.getUserId()))
+                                .map(org.apache.maven.archetypes.hotelflow.Model.Hotel::getHotelId)
+                                .findFirst()
+                                .orElse(1L);
+                        newClient.setHotelId(firstOwnedHotelId);
+                    } else {
+                        newClient.setHotelId(1L);
+                    }
                     if (chkRisky.isSelected()) {
                         String reason = riskReasonField.getText() != null && !riskReasonField.getText().trim().isEmpty()
                                 ? riskReasonField.getText().trim()
@@ -332,7 +363,8 @@ public class ClientsController {
             if (btn == submitBtn) {
                 int score = scoreCombo.getValue();
                 String comment = commentField.getText() != null ? commentField.getText().trim() : "";
-                return DataStore.getInstance().addClientRating(selected.getClientId(), 1L, score, comment);
+                Long hotelId = selected.getHotelId() != null ? selected.getHotelId() : 1L;
+                return DataStore.getInstance().addClientRating(selected.getClientId(), hotelId, score, comment);
             }
             return null;
         });

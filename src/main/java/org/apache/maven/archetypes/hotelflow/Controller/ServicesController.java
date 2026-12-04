@@ -466,11 +466,26 @@ public class ServicesController {
         grid.setPadding(new Insets(20, 20, 10, 10));
 
         ComboBox<Client> clientCombo = new ComboBox<>();
-        clientCombo.getItems().addAll(DataStore.getInstance().getClients());
+        User currentUserForUsage = org.apache.maven.archetypes.hotelflow.Util.UserSession.getInstance().getCurrentUser();
+        Long selectedHotelId = getSelectedHotelFilterId();
+        DataStore.getInstance().getClients().stream()
+                .filter(c -> {
+                    if (selectedHotelId != null) {
+                        return selectedHotelId.equals(c.getHotelId());
+                    }
+                    if (currentUserForUsage == null || currentUserForUsage.getRole() == Role.ADMINISTRATOR) {
+                        return true;
+                    }
+                    if (currentUserForUsage.getRole() == Role.OWNER) {
+                        Hotel h = c.getHotelId() != null ? DataStore.getInstance().findHotelById(c.getHotelId()) : null;
+                        return h != null && h.getOwnerId() != null && h.getOwnerId().equals(currentUserForUsage.getUserId());
+                    }
+                    return currentUserForUsage.getHotelId() != null && currentUserForUsage.getHotelId().equals(c.getHotelId());
+                })
+                .forEach(clientCombo.getItems()::add);
         if (!clientCombo.getItems().isEmpty()) clientCombo.setValue(clientCombo.getItems().get(0));
 
         ComboBox<Service> serviceCombo = new ComboBox<>();
-        Long selectedHotelId = getSelectedHotelFilterId();
         DataStore.getInstance().getServices().stream()
                 .filter(this::isServiceAccessibleToCurrentUser)
                 .filter(s -> selectedHotelId == null || (s.getHotelId() != null && s.getHotelId().equals(selectedHotelId)))

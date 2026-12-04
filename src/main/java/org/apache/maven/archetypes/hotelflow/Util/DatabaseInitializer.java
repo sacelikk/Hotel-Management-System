@@ -79,12 +79,16 @@ public class DatabaseInitializer {
             roomDao.save(r302);
             roomDao.save(r305);
 
-            // 5. Clients
+            // 5. Clients (scoped to Hotel 1)
             Client c1 = new Client(null, "Alexander Schmidt", "alex.schmidt@gmail.com", "+49 170 1234567", "Berlin, Germany");
+            c1.setHotelId(h1.getHotelId());
             Client c2 = new Client(null, "Elena Popova", "elena.popova@mail.bg", "+359 88 7654321", "Sofia, Bulgaria");
+            c2.setHotelId(h1.getHotelId());
             Client c3 = new Client(null, "Marcus Vance", "marcus.vance@yahoo.com", "+44 7911 123456", "London, UK");
             c3.markAsRisky("Late cancellation fee unpaid & noise complaints");
+            c3.setHotelId(h1.getHotelId());
             Client c4 = new Client(null, "Sophia Rossi", "sophia.rossi@outlook.it", "+39 06 6987123", "Rome, Italy");
+            c4.setHotelId(h1.getHotelId());
             clientDao.save(c1);
             clientDao.save(c2);
             clientDao.save(c3);

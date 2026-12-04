@@ -140,12 +140,16 @@ public class DataStore {
     }
 
     private void initSampleData() {
-        // 1. Ortak Müşteriler
+        // 1. Ortak Müşteriler (Hotel 1'e ait başlangıç kayıtları)
         Client c1 = new Client(101L, "Alexander Schmidt", "alex.schmidt@gmail.com", "+49 170 1234567", "Berlin, Germany");
+        c1.setHotelId(1L);
         Client c2 = new Client(102L, "Elena Popova", "elena.popova@mail.bg", "+359 88 7654321", "Sofia, Bulgaria");
+        c2.setHotelId(1L);
         Client c3 = new Client(103L, "Marcus Vance", "marcus.vance@yahoo.com", "+44 7911 123456", "London, UK");
         c3.markAsRisky("Late cancellation fee unpaid & noise complaints");
+        c3.setHotelId(1L);
         Client c4 = new Client(104L, "Sophia Rossi", "sophia.rossi@outlook.it", "+39 06 6987123", "Rome, Italy");
+        c4.setHotelId(1L);
         clients.addAll(c1, c2, c3, c4);
 
         // 2. Ortak Oda Kategorileri ve Odalar

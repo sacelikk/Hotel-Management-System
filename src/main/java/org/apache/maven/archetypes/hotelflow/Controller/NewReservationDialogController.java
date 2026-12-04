@@ -48,12 +48,28 @@ public class NewReservationDialogController {
     }
 
     private void loadClientsAndScopedRooms(List<Client> clients) {
-        clientCombo.getItems().setAll(clients);
-        if (!clientCombo.getItems().isEmpty()) {
-            clientCombo.setValue(clientCombo.getItems().get(0));
+        User currentUser = UserSession.getInstance().getCurrentUser();
+
+        List<Client> scopedClients = clients.stream()
+                .filter(c -> {
+                    if (currentUser == null || currentUser.getRole() == Role.ADMINISTRATOR) {
+                        return true;
+                    }
+                    if (currentUser.getRole() == Role.OWNER) {
+                        Hotel h = c.getHotelId() != null ? DataStore.getInstance().findHotelById(c.getHotelId()) : null;
+                        return h != null && h.getOwnerId() != null && h.getOwnerId().equals(currentUser.getUserId());
+                    }
+                    return currentUser.getHotelId() != null && currentUser.getHotelId().equals(c.getHotelId());
+                })
+                .collect(Collectors.toList());
+
+        clientCombo.getItems().setAll(scopedClients);
+        if (!scopedClients.isEmpty()) {
+            clientCombo.setValue(scopedClients.get(0));
+        } else {
+            clientCombo.setPromptText("No clients registered in this hotel");
         }
 
-        User currentUser = UserSession.getInstance().getCurrentUser();
         List<Room> scopedRooms = DataStore.getInstance().getRooms().stream()
                 .filter(r -> r.getRoomStatus() != RoomStatus.MAINTENANCE)
                 .filter(r -> {
