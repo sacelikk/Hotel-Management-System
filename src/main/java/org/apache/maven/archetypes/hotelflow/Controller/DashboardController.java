@@ -1,5 +1,7 @@
 package org.apache.maven.archetypes.hotelflow.Controller;
 
+import javafx.application.Platform;
+import javafx.collections.ListChangeListener;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -59,6 +61,8 @@ public class DashboardController {
         // Bildirimleri tazele ve rozet sayacını güncelle (FR-22)
         DataStore.getInstance().refreshExpiringNotifications();
         updateNotificationBadge();
+        DataStore.getInstance().getNotifications().addListener((ListChangeListener<Notification>) change ->
+                Platform.runLater(this::updateNotificationBadge));
     }
 
     private void setupNavigationActions(Role role) {
@@ -194,7 +198,8 @@ public class DashboardController {
 
     private void updateNotificationBadge() {
         if (btnNotifications != null) {
-            long unread = DataStore.getInstance().getNotifications().stream().filter(n -> !n.isRead()).count();
+            User currentUser = UserSession.getInstance().getCurrentUser();
+            long unread = DataStore.getInstance().getNotificationsForUser(currentUser).stream().filter(n -> !n.isRead()).count();
             if (unread > 0) {
                 btnNotifications.setText("🔔 Alerts & Checkout Due (" + unread + ")");
                 btnNotifications.setStyle("-fx-background-color: #fef2f2; -fx-text-fill: #dc2626; -fx-font-weight: bold; -fx-border-color: #fecaca; -fx-border-radius: 20; -fx-background-radius: 20; -fx-padding: 8 16; -fx-cursor: hand;");
@@ -208,7 +213,8 @@ public class DashboardController {
     @FXML
     private void handleShowNotifications() {
         DataStore.getInstance().refreshExpiringNotifications();
-        List<Notification> notifs = DataStore.getInstance().getNotifications();
+        User currentUser = UserSession.getInstance().getCurrentUser();
+        List<Notification> notifs = DataStore.getInstance().getNotificationsForUser(currentUser);
 
         Dialog<Void> dialog = new Dialog<>();
         dialog.setTitle("Expiring Stays & Operational Alerts (FR-22)");

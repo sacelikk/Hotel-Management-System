@@ -383,6 +383,7 @@ public class DataStore {
             this.bookings.add(booking);
         }
         syncRoomStatuses();
+        refreshExpiringNotifications();
         ActivityLogger.logInfo("BOOKING_CREATE", "Created booking " + booking.getBookingNumber()
                 + " for client #" + booking.getClientId() + ", room #" + booking.getRoomId());
     }
@@ -934,10 +935,15 @@ public class DataStore {
             if (!exists) {
                 Client c = findClientById(b.getClientId());
                 String guestName = c != null ? c.getFullName() : "Client #" + b.getClientId();
-                String msg = "Checkout Approaching: " + tag + " (" + guestName + ", Room #" + b.getRoomId() + ") ends on " + b.getEndDate();
+                Room room = findRoomById(b.getRoomId());
+                String roomLabel = (room != null && room.getRoomNumber() != null && !room.getRoomNumber().isBlank())
+                        ? room.getRoomNumber()
+                        : String.valueOf(b.getRoomId());
+                String msg = "Checkout Approaching: " + tag + " (" + guestName + ", Room #" + roomLabel + ") ends on " + b.getEndDate();
+                Long targetUserId = resolveNotificationUserId(b, room);
                 Notification notif;
                 if (persistenceEnabled) {
-                    notif = new Notification(null, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                    notif = new Notification(null, targetUserId, msg, NotificationType.EXPIRING_RESERVATION);
                     try {
                         notificationDao.save(notif);
                     } catch (Exception e) {
@@ -945,11 +951,81 @@ public class DataStore {
                     }
                 } else {
                     long maxId = notifications.stream().mapToLong(n -> n.getNotificationId() != null ? n.getNotificationId() : 0L).max().orElse(0L);
-                    notif = new Notification(maxId + 1, 4L, msg, NotificationType.EXPIRING_RESERVATION);
+                    notif = new Notification(maxId + 1, targetUserId != null ? targetUserId : 4L, msg, NotificationType.EXPIRING_RESERVATION);
                 }
                 notifications.add(notif);
             }
         }
+    }
+
+    private Long resolveNotificationUserId(Booking booking, Room room) {
+        if (booking != null && booking.getReceptionistId() != null && findUserById(booking.getReceptionistId()) != null) {
+            return booking.getReceptionistId();
+        }
+        if (room != null && room.getHotelId() != null) {
+            Long hotelId = room.getHotelId();
+            User hotelStaff = users.stream()
+                    .filter(u -> hotelId.equals(u.getHotelId()) && (u.getRole() == Role.RECEPTIONIST || u.getRole() == Role.MANAGER))
+                    .findFirst()
+                    .orElse(null);
+            if (hotelStaff != null) {
+                return hotelStaff.getUserId();
+            }
+        }
+        return users.stream()
+                .map(User::getUserId)
+                .filter(id -> id != null)
+                .findFirst()
+                .orElse(null);
+    }
+
+    public List<Notification> getNotificationsForUser(User currentUser) {
+        if (currentUser == null || currentUser.getRole() == Role.ADMINISTRATOR) {
+            return List.copyOf(notifications);
+        }
+        return notifications.stream()
+                .filter(n -> isNotificationVisibleToUser(n, currentUser))
+                .collect(Collectors.toList());
+    }
+
+    private boolean isNotificationVisibleToUser(Notification n, User currentUser) {
+        if (n == null || currentUser == null) return false;
+        if (currentUser.getRole() == Role.ADMINISTRATOR) return true;
+
+        Long notifHotelId = resolveHotelIdFromNotification(n);
+        if (currentUser.getRole() == Role.OWNER) {
+            if (notifHotelId != null) {
+                Hotel h = findHotelById(notifHotelId);
+                return h != null && currentUser.getUserId() != null && currentUser.getUserId().equals(h.getOwnerId());
+            }
+            return currentUser.getUserId() != null && currentUser.getUserId().equals(n.getUserId());
+        }
+
+        // MANAGER and RECEPTIONIST see only their assigned hotel's notifications
+        if (notifHotelId != null) {
+            return currentUser.getHotelId() != null && currentUser.getHotelId().equals(notifHotelId);
+        }
+        return currentUser.getUserId() != null && currentUser.getUserId().equals(n.getUserId());
+    }
+
+    private Long resolveHotelIdFromNotification(Notification n) {
+        if (n.getMessage() != null) {
+            for (Booking b : bookings) {
+                if (b.getBookingNumber() != null && n.getMessage().contains("Booking #" + b.getBookingNumber())) {
+                    Room r = findRoomById(b.getRoomId());
+                    if (r != null && r.getHotelId() != null) {
+                        return r.getHotelId();
+                    }
+                }
+            }
+        }
+        if (n.getUserId() != null) {
+            User target = findUserById(n.getUserId());
+            if (target != null && target.getHotelId() != null) {
+                return target.getHotelId();
+            }
+        }
+        return null;
     }
 
     public void markNotificationAsRead(Notification notification) {
